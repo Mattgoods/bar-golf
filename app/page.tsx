@@ -1,0 +1,94 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { CourseEditor, PlayersEditor, type CourseDraft } from "@/components/CourseEditor.tsx";
+import { DEFAULT_PENALTIES, defaultHoles } from "@/lib/defaults.ts";
+import { setAdminToken } from "@/lib/client.ts";
+
+export default function Home() {
+  const router = useRouter();
+  const [mode, setMode] = useState<"home" | "create">("home");
+  const [joinCode, setJoinCode] = useState("");
+  const [players, setPlayers] = useState<{ name: string }[]>(Array.from({ length: 5 }, () => ({ name: "" })));
+  const [course, setCourse] = useState<CourseDraft>({
+    name: "Bar Golf",
+    holes: defaultHoles(6),
+    penaltyTypes: DEFAULT_PENALTIES,
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function create() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch("/api/games", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...course, players }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not create the round");
+      setAdminToken(data.code, data.adminToken);
+      router.push(`/g/${data.code}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  }
+
+  if (mode === "create") {
+    return (
+      <main className="page stack">
+        <button className="link" onClick={() => setMode("home")}>
+          ← Back
+        </button>
+        <h1>Set up the course</h1>
+        <p className="muted">You'll be the commissioner. You can change all of this later from the Admin tab.</p>
+        <h3>Players</h3>
+        <PlayersEditor players={players} onChange={setPlayers} />
+        <CourseEditor value={course} onChange={setCourse} />
+        {error && <p className="error">{error}</p>}
+        <button className="primary big" disabled={busy} onClick={create}>
+          {busy ? "Creating…" : "Create the round"}
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page stack hero">
+      <div className="logo" aria-hidden>
+        ⛳
+      </div>
+      <h1>Bar Golf</h1>
+      <p className="muted">Live scorecard for the night. Count your sips, vote on penalties, share the photos.</p>
+      <form
+        className="card stack"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (joinCode.trim()) router.push(`/g/${joinCode.trim().toUpperCase()}`);
+        }}
+      >
+        <label className="field">
+          <span>Got a round code?</span>
+          <input
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value)}
+            placeholder="ABCDE"
+            autoCapitalize="characters"
+            autoComplete="off"
+            className="code-input"
+          />
+        </label>
+        <button className="primary" type="submit">
+          Join the round
+        </button>
+      </form>
+      <button className="secondary" onClick={() => setMode("create")}>
+        Start a new round
+      </button>
+    </main>
+  );
+}
