@@ -2,8 +2,6 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> Draft from the repo and earlier conversations. Waiting on Matt to confirm or correct before treating it as settled.
-
 ## Platform
 
 web
