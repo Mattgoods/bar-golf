@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { GameState, PenaltyView, Photo } from "@/lib/types.ts";
 import { formatToPar, leaderboard, rankLabels } from "@/lib/scoring.ts";
 import { fullTime, plural, timeAgo } from "@/lib/format.ts";
+import { bigToPar, heroSummary } from "@/lib/hero.ts";
 import { BASIC_RULES, HAZARD_RULES, VOTING_RULE } from "@/lib/defaults.ts";
 import {
   api,
@@ -215,8 +216,24 @@ function RoundShell({
 }) {
   const { game, me, isAdmin, code } = ctx;
   const [moreOpen, setMoreOpen] = useState(false);
+  const [meOpen, setMeOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const lensRef = useRef<LensHandle | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const titleText = tab === "hole" ? `Hole ${hole + 1}` : PAGE_LABEL[tab];
+
+  // The inline title and the top blur band show once the large title / top of page has scrolled away.
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting && e.boundingClientRect.top < 0), {
+      rootMargin: "-72px 0px 0px 0px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [tab]);
 
   const pages: Tab[] = isAdmin ? ["board", "hole", "votes", "photos", "rules", "admin"] : ["board", "hole", "votes", "photos", "rules"];
   const barItems: BarItem[] = [
@@ -259,18 +276,32 @@ function RoundShell({
       />
 
       <div className="app-main">
-        <header className="topbar">
-          <a href="/" className="brand-mark" aria-label="Bar Golf home">
-            <img src="/golfer-head.webp" alt="" width={36} height={36} />
-          </a>
-          <div className="title grow">
-            <strong>{game.meta.name}</strong>
-            <span className="muted small">{subline}</span>
+        <div className="bar-top" data-on={scrolled ? "1" : "0"} aria-hidden="true" />
+        <header className="appbar">
+          <button
+            type="button"
+            className="hbtn avatar-btn"
+            aria-label={`Menu: ${subline}`}
+            aria-haspopup="dialog"
+            {...glowProps}
+            onClick={() => setMeOpen(true)}
+          >
+            <img src="/golfer-head.webp" alt="" width={44} height={44} />
+          </button>
+          <div className="appbar-title" data-on={scrolled ? "1" : "0"} aria-hidden={!scrolled}>
+            {titleText}
           </div>
-          <ShareButton code={code} />
+          <ShareButton code={code} className="hbtn code-btn" />
         </header>
+        <div ref={sentinelRef} className="sentinel" aria-hidden="true" />
 
         <main ref={mainRef} className="page stack" role="tabpanel" aria-label={PAGE_LABEL[tab]}>
+          <div className="large-title-wrap">
+            <h1 ref={titleRef} className="large-title">
+              {titleText}
+            </h1>
+            {tab === "hole" && <p className="large-sub">{game.meta.holes[hole]?.bar}</p>}
+          </div>
           {tab === "board" && <Board {...ctx} sync={sync} onOpenHole={(i) => (setHole(i), go("hole"))} />}
           {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
           {tab === "votes" && <Votes {...ctx} />}
@@ -281,6 +312,7 @@ function RoundShell({
         </main>
       </div>
 
+      <div className="bar-bottom" aria-hidden="true" />
       <TabBar
         items={barItems}
         selected={barSelected}
@@ -306,6 +338,28 @@ function RoundShell({
               onClick={() => (go("admin"), setMoreOpen(false))}
             />
           )}
+        </div>
+      </Sheet>
+      <Sheet open={meOpen} onClose={() => setMeOpen(false)} title="You">
+        <div className="sheet-list">
+          <div className="sheet-row" style={{ cursor: "default" }}>
+            <span className="sheet-row-icon">
+              <img src="/golfer-head.webp" alt="" width={28} height={28} style={{ borderRadius: "50%" }} />
+            </span>
+            <span className="sheet-row-text">
+              <strong>{me ? nameOf(game, me) : "Commissioner"}</strong>
+              <span>{isAdmin && me ? "Commissioner" : me ? "Player" : "Watching as commissioner"}</span>
+            </span>
+            <span />
+          </div>
+          <a className="sheet-row" href="/">
+            <span className="sheet-row-icon"><HoleIcon /></span>
+            <span className="sheet-row-text">
+              <strong>Leave round</strong>
+              <span>Back to the start screen. Your scores stay saved.</span>
+            </span>
+            <ChevronIcon />
+          </a>
         </div>
       </Sheet>
       {toast && <div className="toast">{toast}</div>}
@@ -422,11 +476,25 @@ type Ctx = {
 const nameOf = (g: GameState, id: string) =>
   id === "admin" ? "the commissioner" : g.meta.players.find((p) => p.id === id)?.name ?? "someone";
 
-function ShareButton({ code }: { code: string }) {
+/** Header glass buttons grow when held, with a soft glow that follows the finger. */
+const glowProps = {
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => glowAt(e),
+  onPointerMove: (e: React.PointerEvent<HTMLElement>) => e.buttons && glowAt(e),
+};
+function glowAt(e: React.PointerEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--gx", `${e.clientX - r.left}px`);
+  el.style.setProperty("--gy", `${e.clientY - r.top}px`);
+}
+
+function ShareButton({ code, className = "chip" }: { code: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
-      className="chip"
+      className={className}
+      aria-live="polite"
+      {...(className.includes("hbtn") ? glowProps : {})}
       onClick={async () => {
         const url = `${window.location.origin}/g/${code}`;
         try {
@@ -439,7 +507,7 @@ function ShareButton({ code }: { code: string }) {
         } catch {}
       }}
     >
-      {copied ? "Link copied" : `Code ${code} ↗`}
+      {copied ? "Copied ✓" : `${code} ↗`}
     </button>
   );
 }
@@ -519,35 +587,150 @@ function SyncStatus({ sync }: { sync: Sync }) {
   );
 }
 
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** When the order of a list changes, rows glide to their new place (FLIP). 420ms, no bounce. */
+function useFlip(ref: React.RefObject<HTMLElement | null>, orderKey: string) {
+  const prev = useRef<Map<string, number>>(new Map());
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const items = Array.from(el.children) as HTMLElement[];
+    const next = new Map(items.map((it) => [it.dataset.key ?? "", it.offsetTop]));
+    if (prev.current.size && !reducedMotion()) {
+      const easing = getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim();
+      items.forEach((it) => {
+        const was = prev.current.get(it.dataset.key ?? "");
+        const now = next.get(it.dataset.key ?? "") ?? 0;
+        if (was !== undefined && Math.abs(was - now) > 1) {
+          it.animate([{ transform: `translateY(${was - now}px)` }, { transform: "none" }], { duration: 420, easing });
+        }
+      });
+    }
+    prev.current = next;
+  }, [ref, orderKey]);
+}
+
+/** Fades only the edge of a sideways-scrolling row that has more content (28px mask). */
+function useEdgeFade() {
+  const cleanup = useRef<(() => void) | null>(null);
+  return useCallback((el: HTMLElement | null) => {
+    cleanup.current?.();
+    cleanup.current = null;
+    if (!el) return;
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      el.style.setProperty("--fl", el.scrollLeft > 2 ? "28px" : "0px");
+      el.style.setProperty("--fr", max - el.scrollLeft > 2 ? "28px" : "0px");
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    cleanup.current = () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+}
+
+/** Open/closed state remembered for the session, so live updates never snap a section shut. */
+function useSessionOpen(key: string, openOnDesktop: boolean): [boolean, (v: boolean) => void] {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem(key);
+    } catch {}
+    setOpen(saved === null ? openOnDesktop && window.matchMedia("(min-width: 900px)").matches : saved === "1");
+  }, [key, openOnDesktop]);
+  return [
+    open,
+    (v: boolean) => {
+      setOpen(v);
+      try {
+        sessionStorage.setItem(key, v ? "1" : "0");
+      } catch {}
+    },
+  ];
+}
+
+const parClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
+
 function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (i: number) => void }) {
   const rows = useMemo(() => leaderboard(game.meta, game.scores, game.penalties), [game]);
   const ranks = useMemo(() => rankLabels(rows), [rows]);
+  const hero = useMemo(() => heroSummary(rows, game.meta.holes, me), [rows, game.meta.holes, me]);
   const pending = game.penalties.filter((p) => p.status === "pending").length;
   const totalPar = game.meta.holes.reduce((a, h) => a + h.par, 0);
+  const listRef = useRef<HTMLOListElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const [cardOpen, setCardOpen] = useSessionOpen("bg:scorecard", true);
+  const fade = useEdgeFade();
+  useFlip(listRef, rows.map((r) => r.playerId).join("|"));
+  const myRow = rows.find((r) => r.playerId === me);
+  const gist = `par ${totalPar}${myRow ? (myRow.thru ? ` \u00b7 you're ${formatToPar(myRow.toPar)} through ${myRow.thru}` : " \u00b7 you haven't started") : ""}`;
+
   return (
     <>
       <SyncStatus sync={sync} />
+
+      {hero && (
+        <button
+          type="button"
+          className="score-hero"
+          onClick={() => onOpenHole(hero.holeIndex)}
+          aria-label={`${me ? "Your" : `${hero.name}'s`} score: ${formatToPar(hero.toPar)}, ${plural(hero.sips, "sip")}. ${hero.subline}. Open hole ${hero.holeIndex + 1}.`}
+        >
+          <span className="hero-eyebrow">{me ? "Your score" : "Leader"}</span>
+          <span className="hero-row" aria-hidden="true">
+            <span className={`hero-num ${parClass(hero.toPar)}`}>{bigToPar(hero.toPar)}</span>
+            {hero.started && <span className="hero-sips">{plural(hero.sips, "sip")}</span>}
+          </span>
+          <span className="hero-sub" aria-hidden="true">{hero.subline}</span>
+          <span className="segs" aria-hidden="true">
+            {hero.segments.map((st, i) => (
+              <span key={i} className={`seg ${st}`} />
+            ))}
+          </span>
+        </button>
+      )}
+
       <section className="card" aria-label="Leaderboard">
-        <ol className="leaders">
+        <div className="lb-head">
+          <h2>Leaderboard</h2>
+          <span aria-hidden="true">sips</span>
+        </div>
+        <ol className="leaders" ref={listRef}>
           {rows.map((r, i) => {
             const mine = r.playerId === me;
+            const leader = r.thru > 0 && /^T?1$/.test(ranks[i]);
             return (
-              <li key={r.playerId} className={mine ? "me" : ""}>
-                <span className="rank">{ranks[i]}</span>
-                <span className="who">
-                  <span className="name">
-                    {r.name}
-                    {mine && <span className="you">You</span>}
+              <li key={r.playerId} data-key={r.playerId} className={mine ? "me" : ""}>
+                <button
+                  type="button"
+                  className="lb-row"
+                  onClick={() => {
+                    setCardOpen(true);
+                    window.setTimeout(() => cardRef.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" }), 60);
+                  }}
+                  aria-label={`${ranks[i] ? `${ranks[i]}, ` : ""}${r.name}${mine ? " (you)" : ""}, ${formatToPar(r.toPar)}, ${plural(r.strokes, "sip")}`}
+                >
+                  <span className="rank">{ranks[i]}</span>
+                  <span className="who">
+                    <span className="name">
+                      {r.name}
+                      {leader && <span className="crown"><HoleIcon size={16} /></span>}
+                      {mine && <span className="you">You</span>}
+                    </span>
+                    <span className="muted small">
+                      {r.thru === 0 ? "Not started" : r.thru === game.meta.holes.length ? "Finished" : `Thru ${r.thru}`}
+                      {r.penaltyStrokes ? ` \u00b7 ${plural(r.penaltyStrokes, "penalty stroke")}` : ""}
+                    </span>
                   </span>
-                  <span className="muted small">
-                    {r.thru === 0 ? "Not started" : r.thru === game.meta.holes.length ? "Finished" : `Thru ${r.thru}`}
-                    {r.penaltyStrokes ? ` · ${plural(r.penaltyStrokes, "penalty stroke")}` : ""}
-                  </span>
-                </span>
-                <span className={`topar ${r.toPar < 0 ? "under" : r.toPar > 0 ? "over" : ""}`}>
-                  {formatToPar(r.toPar)}
-                </span>
-                <span className="strokes muted">{r.strokes}</span>
+                  <span className={`pill ${parClass(r.toPar)}`}>{bigToPar(r.toPar)}</span>
+                  <span className="strokes">{r.strokes}</span>
+                </button>
               </li>
             );
           })}
@@ -559,50 +742,65 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
         )}
       </section>
 
-      <section className="card scroll-x" aria-label="Scorecard">
-        <table className="scorecard">
-          <thead>
-            <tr>
-              <th>Hole</th>
-              {game.meta.holes.map((h, i) => (
-                <th key={i} className="hole-head">
-                  <button className="hole-link" onClick={() => onOpenHole(i)} aria-label={`Open hole ${i + 1}, ${h.bar}`}>
-                    {i + 1}
-                  </button>
-                </th>
-              ))}
-              <th>Total</th>
-            </tr>
-            <tr className="par">
-              <th>Par</th>
-              {game.meta.holes.map((h, i) => (
-                <th key={i}>{h.par}</th>
-              ))}
-              <th>{totalPar}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.playerId} className={r.playerId === me ? "me" : ""}>
-                <th>{r.name}</th>
-                {r.perHole.map((v, i) => {
-                  const par = game.meta.holes[i].par;
-                  const pen = r.holePenalties[i];
-                  return (
-                    <td key={i} className={v === null ? "" : v < par ? "under" : v > par ? "over" : ""}>
-                      {v ?? "–"}
-                      {pen > 0 && <sup className="pen" title={`Includes ${pen} penalty`}>+{pen}</sup>}
-                    </td>
-                  );
-                })}
-                <td>
-                  <strong>{r.strokes}</strong>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="muted small">Totals include approved penalties, marked +1, +2. Tap a hole number to open it.</p>
+      <section className="card collapsible" aria-label="Scorecard" ref={cardRef}>
+        <button type="button" className="coll-head" aria-expanded={cardOpen} aria-controls="scorecard-body" onClick={() => setCardOpen(!cardOpen)}>
+          <span className="coll-text">
+            <strong>Scorecard</strong>
+            <span className="small muted">{gist}</span>
+          </span>
+          <span className={`coll-chev ${cardOpen ? "open" : ""}`}>
+            <ChevronIcon />
+          </span>
+        </button>
+        {cardOpen && (
+          <div id="scorecard-body" className="coll-body">
+            <div className="scroll-x edge-fade" ref={fade}>
+              <table className="scorecard">
+                <thead>
+                  <tr>
+                    <th>Hole</th>
+                    {game.meta.holes.map((h, i) => (
+                      <th key={i} className="hole-head">
+                        <button className="hole-link" onClick={() => onOpenHole(i)} aria-label={`Open hole ${i + 1}, ${h.bar}`}>
+                          <span>{i + 1}</span>
+                        </button>
+                      </th>
+                    ))}
+                    <th>Total</th>
+                  </tr>
+                  <tr className="par">
+                    <th>Par</th>
+                    {game.meta.holes.map((h, i) => (
+                      <th key={i}>{h.par}</th>
+                    ))}
+                    <th>{totalPar}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.playerId} className={r.playerId === me ? "me" : ""}>
+                      <th>{r.name}</th>
+                      {r.perHole.map((v, i) => {
+                        const par = game.meta.holes[i].par;
+                        const pen = r.holePenalties[i];
+                        return (
+                          <td key={i} className={v === null ? "" : v < par ? "under" : v > par ? "over" : ""}>
+                            {v ?? "\u2013"}
+                            {pen > 0 && <sup className="pen" title={`Includes ${pen} penalty`}>+{pen}</sup>}
+                          </td>
+                        );
+                      })}
+                      <td>
+                        <strong>{r.strokes}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted small">Totals include approved penalties, marked +1, +2. Tap a hole number to open it.</p>
+          </div>
+        )}
       </section>
     </>
   );
@@ -964,8 +1162,8 @@ function Photos({ game, me, isAdmin, act, code, refresh, flash, defaultHole }: C
   const shown = filter === "all" ? game.photos : game.photos.filter((p) => p.hole === filter);
   return (
     <>
-      <div className="row between">
-        <h2>Photos</h2>
+      <div className="row between photos-bar">
+        <span className="small muted">Everyone&apos;s photos from the night</span>
         {me && <PhotoUpload code={code} hole={filter === "all" ? defaultHole : filter} refresh={refresh} flash={flash} />}
       </div>
       <div className="chips">

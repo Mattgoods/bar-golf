@@ -62,8 +62,8 @@ function setManifest(start: string) {
 
 // .muted inside cards is overridden by a dark-background rule; set the colour directly.
 // Rendered after the tab content in <main> (a flex column) but shown first.
-const top = { order: -1 };
-const mutedStyle = { color: "var(--muted)" };
+const top = { order: 9 };
+const mutedStyle = { color: "var(--soft)" };
 
 const isIOS = () =>
   /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
