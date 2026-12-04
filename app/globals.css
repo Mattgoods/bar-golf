@@ -253,3 +253,20 @@ button, .button, a.mini {
     transition-timing-function: linear;
   }
 }
+
+/* 2. Hover and focus states */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--focus); }
+.option:focus-visible, .tabbar button:focus-visible { outline-offset: -2px; }
+.card { overflow: clip; }
+@media (hover: hover) {
+  .option:not(:disabled):not(.active):hover { background: var(--sunken); }
+  .card .chip:not(:disabled):not(.active):hover, .card button.mini:not(:disabled):hover { background: var(--sunken); filter: brightness(.97); }
+  .chip:not(:disabled):not(.active):hover, .hole-chip:not(.active):hover { background: #1a4430; }
+  .tabbar button:not(.active):hover { background: var(--sunken-on-bg); color: var(--card); }
+  .secondary:not(:disabled):hover { background: var(--sunken-on-bg); }
+  .card .secondary:not(:disabled):hover { background: var(--sunken); }
+  .primary:not(:disabled):hover { filter: brightness(1.05); }
+  .stepper > button:not(:disabled):hover { background: #ddd5c3; }
+  .photo:hover img { opacity: .9; }
+}
