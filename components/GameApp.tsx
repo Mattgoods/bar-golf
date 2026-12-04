@@ -173,7 +173,10 @@ export function GameApp({ code }: { code: string }) {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="title">
+        <a href="/" className="brand-mark" aria-label="Bar Golf home">
+          <img src="/golfer-head.webp" alt="" width={36} height={36} />
+        </a>
+        <div className="title grow">
           <strong>{game.meta.name}</strong>
           <span className="muted small">
             {me ? `You're ${nameOf(game, me)}` : "Commissioner"}

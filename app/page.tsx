@@ -59,9 +59,7 @@ export default function Home() {
 
   return (
     <main className="page stack hero">
-      <div className="logo" aria-hidden>
-        ⛳
-      </div>
+      <img className="logo" src="/golfer.webp" alt="" width={200} height={232} />
       <h1>Bar Golf</h1>
       <p className="muted">Live scorecard for the night. Count your sips, vote on penalties, share the photos.</p>
       <form
