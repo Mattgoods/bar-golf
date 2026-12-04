@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+import { pairsToRecord } from "./redis-reply.ts";
 
 /** Minimal key/value + hash store. Upstash Redis in production, in-memory locally. */
 export interface Store {
@@ -61,7 +62,8 @@ class RedisStore implements Store {
     return this.r.incr(k);
   }
   async hgetall(k: string) {
-    return ((await this.r.hgetall<Record<string, string>>(k)) ?? {}) as Record<string, string>;
+    // With automaticDeserialization off, Upstash returns HGETALL as a flat [field, value, ...] array.
+    return pairsToRecord(await this.r.hgetall(k));
   }
   async hget(k: string, f: string) {
     return (await this.r.hget<string>(k, f)) ?? null;
