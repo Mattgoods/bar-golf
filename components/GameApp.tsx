@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { GameState, PenaltyView, Photo } from "@/lib/types.ts";
 import { formatToPar, leaderboard, rankLabels } from "@/lib/scoring.ts";
 import { fullTime, plural, timeAgo } from "@/lib/format.ts";
+import { bigToPar, heroSummary } from "@/lib/hero.ts";
 import { BASIC_RULES, HAZARD_RULES, VOTING_RULE } from "@/lib/defaults.ts";
 import {
   api,
@@ -586,35 +587,150 @@ function SyncStatus({ sync }: { sync: Sync }) {
   );
 }
 
+const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** When the order of a list changes, rows glide to their new place (FLIP). 420ms, no bounce. */
+function useFlip(ref: React.RefObject<HTMLElement | null>, orderKey: string) {
+  const prev = useRef<Map<string, number>>(new Map());
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const items = Array.from(el.children) as HTMLElement[];
+    const next = new Map(items.map((it) => [it.dataset.key ?? "", it.offsetTop]));
+    if (prev.current.size && !reducedMotion()) {
+      const easing = getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim();
+      items.forEach((it) => {
+        const was = prev.current.get(it.dataset.key ?? "");
+        const now = next.get(it.dataset.key ?? "") ?? 0;
+        if (was !== undefined && Math.abs(was - now) > 1) {
+          it.animate([{ transform: `translateY(${was - now}px)` }, { transform: "none" }], { duration: 420, easing });
+        }
+      });
+    }
+    prev.current = next;
+  }, [ref, orderKey]);
+}
+
+/** Fades only the edge of a sideways-scrolling row that has more content (28px mask). */
+function useEdgeFade() {
+  const cleanup = useRef<(() => void) | null>(null);
+  return useCallback((el: HTMLElement | null) => {
+    cleanup.current?.();
+    cleanup.current = null;
+    if (!el) return;
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      el.style.setProperty("--fl", el.scrollLeft > 2 ? "28px" : "0px");
+      el.style.setProperty("--fr", max - el.scrollLeft > 2 ? "28px" : "0px");
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    cleanup.current = () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+}
+
+/** Open/closed state remembered for the session, so live updates never snap a section shut. */
+function useSessionOpen(key: string, openOnDesktop: boolean): [boolean, (v: boolean) => void] {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = sessionStorage.getItem(key);
+    } catch {}
+    setOpen(saved === null ? openOnDesktop && window.matchMedia("(min-width: 900px)").matches : saved === "1");
+  }, [key, openOnDesktop]);
+  return [
+    open,
+    (v: boolean) => {
+      setOpen(v);
+      try {
+        sessionStorage.setItem(key, v ? "1" : "0");
+      } catch {}
+    },
+  ];
+}
+
+const parClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
+
 function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (i: number) => void }) {
   const rows = useMemo(() => leaderboard(game.meta, game.scores, game.penalties), [game]);
   const ranks = useMemo(() => rankLabels(rows), [rows]);
+  const hero = useMemo(() => heroSummary(rows, game.meta.holes, me), [rows, game.meta.holes, me]);
   const pending = game.penalties.filter((p) => p.status === "pending").length;
   const totalPar = game.meta.holes.reduce((a, h) => a + h.par, 0);
+  const listRef = useRef<HTMLOListElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  const [cardOpen, setCardOpen] = useSessionOpen("bg:scorecard", true);
+  const fade = useEdgeFade();
+  useFlip(listRef, rows.map((r) => r.playerId).join("|"));
+  const myRow = rows.find((r) => r.playerId === me);
+  const gist = `par ${totalPar}${myRow ? (myRow.thru ? ` \u00b7 you're ${formatToPar(myRow.toPar)} through ${myRow.thru}` : " \u00b7 you haven't started") : ""}`;
+
   return (
     <>
       <SyncStatus sync={sync} />
+
+      {hero && (
+        <button
+          type="button"
+          className="score-hero"
+          onClick={() => onOpenHole(hero.holeIndex)}
+          aria-label={`${me ? "Your" : `${hero.name}'s`} score: ${formatToPar(hero.toPar)}, ${plural(hero.sips, "sip")}. ${hero.subline}. Open hole ${hero.holeIndex + 1}.`}
+        >
+          <span className="hero-eyebrow">{me ? "Your score" : "Leader"}</span>
+          <span className="hero-row" aria-hidden="true">
+            <span className={`hero-num ${parClass(hero.toPar)}`}>{bigToPar(hero.toPar)}</span>
+            {hero.started && <span className="hero-sips">{plural(hero.sips, "sip")}</span>}
+          </span>
+          <span className="hero-sub" aria-hidden="true">{hero.subline}</span>
+          <span className="segs" aria-hidden="true">
+            {hero.segments.map((st, i) => (
+              <span key={i} className={`seg ${st}`} />
+            ))}
+          </span>
+        </button>
+      )}
+
       <section className="card" aria-label="Leaderboard">
-        <ol className="leaders">
+        <div className="lb-head">
+          <h2>Leaderboard</h2>
+          <span aria-hidden="true">sips</span>
+        </div>
+        <ol className="leaders" ref={listRef}>
           {rows.map((r, i) => {
             const mine = r.playerId === me;
+            const leader = r.thru > 0 && /^T?1$/.test(ranks[i]);
             return (
-              <li key={r.playerId} className={mine ? "me" : ""}>
-                <span className="rank">{ranks[i]}</span>
-                <span className="who">
-                  <span className="name">
-                    {r.name}
-                    {mine && <span className="you">You</span>}
+              <li key={r.playerId} data-key={r.playerId} className={mine ? "me" : ""}>
+                <button
+                  type="button"
+                  className="lb-row"
+                  onClick={() => {
+                    setCardOpen(true);
+                    window.setTimeout(() => cardRef.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" }), 60);
+                  }}
+                  aria-label={`${ranks[i] ? `${ranks[i]}, ` : ""}${r.name}${mine ? " (you)" : ""}, ${formatToPar(r.toPar)}, ${plural(r.strokes, "sip")}`}
+                >
+                  <span className="rank">{ranks[i]}</span>
+                  <span className="who">
+                    <span className="name">
+                      {r.name}
+                      {leader && <span className="crown"><HoleIcon size={16} /></span>}
+                      {mine && <span className="you">You</span>}
+                    </span>
+                    <span className="muted small">
+                      {r.thru === 0 ? "Not started" : r.thru === game.meta.holes.length ? "Finished" : `Thru ${r.thru}`}
+                      {r.penaltyStrokes ? ` \u00b7 ${plural(r.penaltyStrokes, "penalty stroke")}` : ""}
+                    </span>
                   </span>
-                  <span className="muted small">
-                    {r.thru === 0 ? "Not started" : r.thru === game.meta.holes.length ? "Finished" : `Thru ${r.thru}`}
-                    {r.penaltyStrokes ? ` · ${plural(r.penaltyStrokes, "penalty stroke")}` : ""}
-                  </span>
-                </span>
-                <span className={`topar ${r.toPar < 0 ? "under" : r.toPar > 0 ? "over" : ""}`}>
-                  {formatToPar(r.toPar)}
-                </span>
-                <span className="strokes muted">{r.strokes}</span>
+                  <span className={`pill ${parClass(r.toPar)}`}>{bigToPar(r.toPar)}</span>
+                  <span className="strokes">{r.strokes}</span>
+                </button>
               </li>
             );
           })}
@@ -626,50 +742,65 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
         )}
       </section>
 
-      <section className="card scroll-x" aria-label="Scorecard">
-        <table className="scorecard">
-          <thead>
-            <tr>
-              <th>Hole</th>
-              {game.meta.holes.map((h, i) => (
-                <th key={i} className="hole-head">
-                  <button className="hole-link" onClick={() => onOpenHole(i)} aria-label={`Open hole ${i + 1}, ${h.bar}`}>
-                    {i + 1}
-                  </button>
-                </th>
-              ))}
-              <th>Total</th>
-            </tr>
-            <tr className="par">
-              <th>Par</th>
-              {game.meta.holes.map((h, i) => (
-                <th key={i}>{h.par}</th>
-              ))}
-              <th>{totalPar}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.playerId} className={r.playerId === me ? "me" : ""}>
-                <th>{r.name}</th>
-                {r.perHole.map((v, i) => {
-                  const par = game.meta.holes[i].par;
-                  const pen = r.holePenalties[i];
-                  return (
-                    <td key={i} className={v === null ? "" : v < par ? "under" : v > par ? "over" : ""}>
-                      {v ?? "–"}
-                      {pen > 0 && <sup className="pen" title={`Includes ${pen} penalty`}>+{pen}</sup>}
-                    </td>
-                  );
-                })}
-                <td>
-                  <strong>{r.strokes}</strong>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="muted small">Totals include approved penalties, marked +1, +2. Tap a hole number to open it.</p>
+      <section className="card collapsible" aria-label="Scorecard" ref={cardRef}>
+        <button type="button" className="coll-head" aria-expanded={cardOpen} aria-controls="scorecard-body" onClick={() => setCardOpen(!cardOpen)}>
+          <span className="coll-text">
+            <strong>Scorecard</strong>
+            <span className="small muted">{gist}</span>
+          </span>
+          <span className={`coll-chev ${cardOpen ? "open" : ""}`}>
+            <ChevronIcon />
+          </span>
+        </button>
+        {cardOpen && (
+          <div id="scorecard-body" className="coll-body">
+            <div className="scroll-x edge-fade" ref={fade}>
+              <table className="scorecard">
+                <thead>
+                  <tr>
+                    <th>Hole</th>
+                    {game.meta.holes.map((h, i) => (
+                      <th key={i} className="hole-head">
+                        <button className="hole-link" onClick={() => onOpenHole(i)} aria-label={`Open hole ${i + 1}, ${h.bar}`}>
+                          <span>{i + 1}</span>
+                        </button>
+                      </th>
+                    ))}
+                    <th>Total</th>
+                  </tr>
+                  <tr className="par">
+                    <th>Par</th>
+                    {game.meta.holes.map((h, i) => (
+                      <th key={i}>{h.par}</th>
+                    ))}
+                    <th>{totalPar}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.playerId} className={r.playerId === me ? "me" : ""}>
+                      <th>{r.name}</th>
+                      {r.perHole.map((v, i) => {
+                        const par = game.meta.holes[i].par;
+                        const pen = r.holePenalties[i];
+                        return (
+                          <td key={i} className={v === null ? "" : v < par ? "under" : v > par ? "over" : ""}>
+                            {v ?? "\u2013"}
+                            {pen > 0 && <sup className="pen" title={`Includes ${pen} penalty`}>+{pen}</sup>}
+                          </td>
+                        );
+                      })}
+                      <td>
+                        <strong>{r.strokes}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted small">Totals include approved penalties, marked +1, +2. Tap a hole number to open it.</p>
+          </div>
+        )}
       </section>
     </>
   );
