@@ -61,6 +61,8 @@ function setManifest(start: string) {
 }
 
 // .muted inside cards is overridden by a dark-background rule; set the colour directly.
+// Rendered after the tab content in <main> (a flex column) but shown first.
+const top = { order: -1 };
 const mutedStyle = { color: "var(--muted)" };
 
 const isIOS = () =>
@@ -190,7 +192,7 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
     if (status === "on") {
       if (!msg) return null;
       return (
-        <section className="card stack">
+        <section className="card stack" style={top}>
           <strong>Notifications are on</strong>
           <span className="small" style={mutedStyle}>
             {msg} Pick what pings you under Rules.
@@ -199,7 +201,7 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
       );
     }
     return (
-      <section className="card stack">
+      <section className="card stack" style={top}>
         <div className="row between">
           <strong>Get pinged when stuff happens</strong>
           <button
@@ -219,7 +221,7 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
   }
 
   return (
-    <section className="card stack">
+    <section className="card stack" style={top}>
       <h2>Notifications</h2>
       <Body />
     </section>

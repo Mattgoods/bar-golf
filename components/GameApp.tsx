@@ -186,14 +186,13 @@ export function GameApp({ code }: { code: string }) {
       </header>
 
       <main className="page stack">
-        {tab === "board" && <NotifyCard code={code} me={me} compact />}
-        {tab === "rules" && <NotifyCard code={code} me={me} />}
         {tab === "board" && <Board {...ctx} onOpenHole={(i) => (setHole(i), setTab("hole"))} />}
         {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
         {tab === "votes" && <Votes {...ctx} />}
         {tab === "photos" && <Photos {...ctx} defaultHole={hole} />}
         {tab === "rules" && <Rules game={game} />}
         {tab === "admin" && isAdmin && <Admin {...ctx} />}
+        {(tab === "board" || tab === "rules") && <NotifyCard code={code} me={me} compact={tab === "board"} />}
       </main>
 
       <nav className="tabbar">
