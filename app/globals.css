@@ -270,3 +270,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
   .stepper > button:not(:disabled):hover { background: #ddd5c3; }
   .photo:hover img { opacity: .9; }
 }
+
+/* 3. Numbers that line up and don't change width */
+.leaders, .scorecard, .stepper-value .num, .status, .badge, .par-pill, .hole-chip, .option .over, .plain .over, input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+.scorecard td:last-child, .scorecard th:last-child { text-align: right; }
+/* penalty cards sit on the dark page outside .card: keep their muted text readable */
+.penalty .muted { color: var(--muted); }
