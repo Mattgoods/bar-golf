@@ -5,3 +5,7 @@ node_modules
 .vercel
 *.tsbuildinfo
 next-env.d.ts
+
+# Impeccable / Claude local settings
+.claude/settings.local.json
+.impeccable/config.local.json
