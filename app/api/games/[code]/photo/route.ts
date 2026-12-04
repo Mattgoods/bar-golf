@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { put } from "@vercel/blob";
 import { addPhoto, getMeta, GameError, newId, normalizeCode, resolveActor } from "@/lib/game.ts";
 import { errorResponse } from "@/lib/http.ts";
+import { notifyPhoto } from "@/lib/push.ts";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 
@@ -35,6 +36,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ code: string }
       url = `data:${file.type};base64,${buf.toString("base64")}`;
     }
     await addPhoto(code, { id, url, hole, playerId: actor.playerId, createdAt: Date.now() });
+    const by = actor.playerId;
+    after(() => notifyPhoto(code, by, hole));
     return NextResponse.json({ id, url });
   } catch (e) {
     return errorResponse(e);

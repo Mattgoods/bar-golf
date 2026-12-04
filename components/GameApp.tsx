@@ -14,6 +14,7 @@ import {
   setPlayerToken,
   shrinkImage,
 } from "@/lib/client.ts";
+import { NotifyCard, takeInstallParams } from "./NotifyCard.tsx";
 import { CourseEditor, PlayersEditor, type CourseDraft } from "./CourseEditor.tsx";
 
 type Tab = "board" | "hole" | "votes" | "photos" | "rules" | "admin";
@@ -73,6 +74,7 @@ export function GameApp({ code }: { code: string }) {
       setAdminToken(code, m[1]);
       history.replaceState(null, "", window.location.pathname);
     }
+    if (takeInstallParams(code)) history.replaceState(null, "", window.location.pathname);
     setIsAdmin(!!getAdminToken(code));
     const p = getPlayerToken(code);
     if (p) setMe(p.split(":")[0]);
@@ -184,6 +186,8 @@ export function GameApp({ code }: { code: string }) {
       </header>
 
       <main className="page stack">
+        {tab === "board" && <NotifyCard code={code} me={me} compact />}
+        {tab === "rules" && <NotifyCard code={code} me={me} />}
         {tab === "board" && <Board {...ctx} onOpenHole={(i) => (setHole(i), setTab("hole"))} />}
         {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
         {tab === "votes" && <Votes {...ctx} />}
