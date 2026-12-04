@@ -240,3 +240,16 @@ input.strokes { width: 70px; flex: none; }
 
 .course { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
 ul { margin: 0; padding-left: 20px; }
+
+/* 1. Press feedback: clickable things dip to 97% while held. Uses `scale`, not `transform`. */
+button, .button, a.mini {
+  transition: scale var(--dur-press-up) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):not(.link):active,
+  .button:active, a.mini:active {
+    scale: .97;
+    transition-duration: var(--dur-press-down);
+    transition-timing-function: linear;
+  }
+}
