@@ -10,13 +10,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f2a1d",
+  themeColor: "#0e2018",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
+        <div className="bg-glow" aria-hidden="true" />
         {children}
         {/* iOS Safari only applies :active (press feedback) when a touch listener exists */}
         <script dangerouslySetInnerHTML={{ __html: "document.addEventListener('touchstart',function(){},{passive:true})" }} />
