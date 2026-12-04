@@ -12,7 +12,37 @@
   --water: #2b6cb0;
   --bunker: #a97b2c;
   --radius: 14px;
+  /* added for the polish pass, derived from the colors above */
+  --faint: #8d9088;          /* faint text on cards (between --muted and --line) */
+  --faint-on-bg: #7f998a;    /* faint text on the dark green page */
+  --muted-on-bg: #a9b8ae;    /* muted text on the dark green page (was hard-coded) */
+  --sunken: #ebe5d6;         /* subtle/hover background on cards, ~4% darker than --card */
+  --sunken-on-bg: rgba(255, 255, 255, .05); /* subtle/hover background on the dark page */
+  --accent-ink: #8a6210;     /* darker gold: focus ring on cream cards, where --accent is too faint */
+  --focus: var(--accent);
+
+  /* motion tokens */
+  --ease-out: cubic-bezier(.2, .9, .3, 1);
+  --ease-enter: cubic-bezier(.2, .8, .2, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --ease-collapse: cubic-bezier(.4, 0, .2, 1);
+  --ease-glide: cubic-bezier(.3, .9, .3, 1);
+  --ease-fill: cubic-bezier(.25, .8, .25, 1);
+  --dur-press-down: 80ms;
+  --dur-press-up: 160ms;
+  --dur-enter: 360ms;
+  --dur-sheet-in: 280ms;
+  --dur-sheet-out: 220ms;
   color-scheme: light;
+}
+.card { --focus: var(--accent-ink); }
+
+/* Reduced motion: every animation and transition in the app is off; end states show immediately. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -42,7 +72,7 @@ a { color: inherit; }
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
-body > .app .muted, .hero .muted, .topbar .muted { color: #a9b8ae; }
+body > .app .muted, .hero .muted, .topbar .muted { color: var(--muted-on-bg); }
 .card .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .under { color: var(--under); font-weight: 600; }
@@ -113,7 +143,7 @@ input.strokes { width: 70px; flex: none; }
   padding-bottom: env(safe-area-inset-bottom);
 }
 .tabbar button {
-  flex: 1; background: none; color: #a9b8ae; padding: 14px 2px; border-radius: 0; font-size: 14px; position: relative;
+  flex: 1; background: none; color: var(--muted-on-bg); padding: 14px 2px; border-radius: 0; font-size: 14px; position: relative;
 }
 .tabbar button.active { color: var(--accent); font-weight: 700; }
 .badge {
