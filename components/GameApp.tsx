@@ -17,6 +17,10 @@ import {
 } from "@/lib/client.ts";
 import { NotifyCard, takeInstallParams } from "./NotifyCard.tsx";
 import { CourseEditor, PlayersEditor, type CourseDraft } from "./CourseEditor.tsx";
+import { TabBar, type BarItem, type LensHandle } from "./TabBar.tsx";
+import { Sheet } from "./Sheet.tsx";
+import { useSwipeTabs } from "./useSwipeTabs.ts";
+import { AdminIcon, BoardIcon, ChevronIcon, HoleIcon, MoreIcon, PhotosIcon, RulesIcon, VotesIcon } from "./Icons.tsx";
 
 type Tab = "board" | "hole" | "votes" | "photos" | "rules" | "admin";
 const POLL_MS = 3000;
@@ -165,53 +169,243 @@ export function GameApp({ code }: { code: string }) {
     (p) => p.status === "pending" && me && p.voters.includes(me) && !p.votes[me],
   ).length;
 
-  const tabs: { id: Tab; label: string; badge?: number }[] = [
-    { id: "board", label: "Board" },
-    { id: "hole", label: "Hole" },
-    { id: "votes", label: "Votes", badge: needsMyVote },
-    { id: "photos", label: "Photos" },
-    { id: "rules", label: "Rules" },
-  ];
-  if (isAdmin) tabs.push({ id: "admin", label: "Admin" });
-
   const ctx = { game, me, isAdmin, act, code, refresh, flash };
 
   return (
+    <RoundShell
+      ctx={ctx}
+      tab={tab}
+      setTab={setTab}
+      hole={hole}
+      setHole={setHole}
+      sync={sync}
+      needsMyVote={needsMyVote}
+      toast={toast}
+    />
+  );
+}
+
+const PAGE_LABEL: Record<Tab, string> = {
+  board: "Board",
+  hole: "Hole",
+  votes: "Votes",
+  photos: "Photos",
+  rules: "Rules",
+  admin: "Admin",
+};
+
+function RoundShell({
+  ctx,
+  tab,
+  setTab,
+  hole,
+  setHole,
+  sync,
+  needsMyVote,
+  toast,
+}: {
+  ctx: Ctx;
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  hole: number;
+  setHole: (n: number) => void;
+  sync: Sync;
+  needsMyVote: number;
+  toast: string;
+}) {
+  const { game, me, isAdmin, code } = ctx;
+  const [moreOpen, setMoreOpen] = useState(false);
+  const lensRef = useRef<LensHandle | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const pages: Tab[] = isAdmin ? ["board", "hole", "votes", "photos", "rules", "admin"] : ["board", "hole", "votes", "photos", "rules"];
+  const barItems: BarItem[] = [
+    { id: "board", label: "Board", icon: <BoardIcon /> },
+    { id: "hole", label: "Hole", icon: <HoleIcon /> },
+    { id: "votes", label: "Votes", icon: <VotesIcon />, badge: needsMyVote },
+    { id: "photos", label: "Photos", icon: <PhotosIcon /> },
+    { id: "more", label: "More", icon: <MoreIcon />, popup: true },
+  ];
+  const barSelected = tab === "rules" || tab === "admin" ? "more" : tab;
+  const lensIndexOf = (p: string) => barItems.findIndex((b) => b.id === (p === "rules" || p === "admin" ? "more" : p));
+
+  const go = useCallback(
+    (t: Tab) => {
+      setTab(t);
+      window.scrollTo({ top: 0 });
+    },
+    [setTab],
+  );
+
+  useSwipeTabs({ target: mainRef, pages, current: tab, go: (p) => go(p as Tab), lens: lensRef, lensIndexOf });
+
+  const subline = `${me ? `You're ${nameOf(game, me)}` : "Commissioner"}${isAdmin && me ? " · Commissioner" : ""}`;
+
+  return (
     <div className="app">
-      <header className="topbar">
-        <a href="/" className="brand-mark" aria-label="Bar Golf home">
-          <img src="/golfer-head.webp" alt="" width={36} height={36} />
-        </a>
-        <div className="title grow">
-          <strong>{game.meta.name}</strong>
-          <span className="muted small">
-            {me ? `You're ${nameOf(game, me)}` : "Commissioner"}
-            {isAdmin && me ? " · Commissioner" : ""}
-          </span>
+      <SideNav
+        title={game.meta.name}
+        subline={subline}
+        tab={tab}
+        isAdmin={isAdmin}
+        needsMyVote={needsMyVote}
+        onSelect={go}
+        footer={
+          <>
+            <SyncStatus sync={sync} />
+            <ShareButton code={code} />
+          </>
+        }
+      />
+
+      <div className="app-main">
+        <header className="topbar">
+          <a href="/" className="brand-mark" aria-label="Bar Golf home">
+            <img src="/golfer-head.webp" alt="" width={36} height={36} />
+          </a>
+          <div className="title grow">
+            <strong>{game.meta.name}</strong>
+            <span className="muted small">{subline}</span>
+          </div>
+          <ShareButton code={code} />
+        </header>
+
+        <main ref={mainRef} className="page stack" role="tabpanel" aria-label={PAGE_LABEL[tab]}>
+          {tab === "board" && <Board {...ctx} sync={sync} onOpenHole={(i) => (setHole(i), go("hole"))} />}
+          {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
+          {tab === "votes" && <Votes {...ctx} />}
+          {tab === "photos" && <Photos {...ctx} defaultHole={hole} />}
+          {tab === "rules" && <Rules game={game} />}
+          {tab === "admin" && isAdmin && <Admin {...ctx} />}
+          {(tab === "board" || tab === "rules") && <NotifyCard code={code} me={me} compact={tab === "board"} />}
+        </main>
+      </div>
+
+      <TabBar
+        items={barItems}
+        selected={barSelected}
+        lensRef={lensRef}
+        onSelect={(id) => (id === "more" ? setMoreOpen(true) : go(id as Tab))}
+      />
+
+      <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
+        <div className="sheet-list">
+          <SheetRow
+            icon={<RulesIcon />}
+            label="Rules"
+            detail="How it works, hazards, penalties and the course"
+            current={tab === "rules"}
+            onClick={() => (go("rules"), setMoreOpen(false))}
+          />
+          {isAdmin && (
+            <SheetRow
+              icon={<AdminIcon />}
+              label="Admin"
+              detail="Players, score fixes and the course"
+              current={tab === "admin"}
+              onClick={() => (go("admin"), setMoreOpen(false))}
+            />
+          )}
         </div>
-        <ShareButton code={code} />
-      </header>
-
-      <main className="page stack">
-        {tab === "board" && <Board {...ctx} sync={sync} onOpenHole={(i) => (setHole(i), setTab("hole"))} />}
-        {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
-        {tab === "votes" && <Votes {...ctx} />}
-        {tab === "photos" && <Photos {...ctx} defaultHole={hole} />}
-        {tab === "rules" && <Rules game={game} />}
-        {tab === "admin" && isAdmin && <Admin {...ctx} />}
-        {(tab === "board" || tab === "rules") && <NotifyCard code={code} me={me} compact={tab === "board"} />}
-      </main>
-
-      <nav className="tabbar">
-        {tabs.map((t) => (
-          <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
-            {t.label}
-            {!!t.badge && <span className="badge">{t.badge}</span>}
-          </button>
-        ))}
-      </nav>
+      </Sheet>
       {toast && <div className="toast">{toast}</div>}
     </div>
+  );
+}
+
+function SheetRow({
+  icon,
+  label,
+  detail,
+  current,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  detail: string;
+  current: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={`sheet-row ${current ? "current" : ""}`} aria-current={current ? "page" : undefined} onClick={onClick}>
+      <span className="sheet-row-icon">{icon}</span>
+      <span className="sheet-row-text">
+        <strong>{label}</strong>
+        <span>{detail}</span>
+      </span>
+      <ChevronIcon />
+    </button>
+  );
+}
+
+/** Desktop (900px and up): sticky glass sidebar replacing the phone tab bar. */
+function SideNav({
+  title,
+  subline,
+  tab,
+  isAdmin,
+  needsMyVote,
+  onSelect,
+  footer,
+}: {
+  title: string;
+  subline: string;
+  tab: Tab;
+  isAdmin: boolean;
+  needsMyVote: number;
+  onSelect: (t: Tab) => void;
+  footer: React.ReactNode;
+}) {
+  const groups: { label: string; links: { id: Tab; icon: React.ReactNode; badge?: number }[] }[] = [
+    {
+      label: "Play",
+      links: [
+        { id: "board", icon: <BoardIcon size={20} /> },
+        { id: "hole", icon: <HoleIcon size={20} /> },
+        { id: "votes", icon: <VotesIcon size={20} />, badge: needsMyVote },
+        { id: "photos", icon: <PhotosIcon size={20} /> },
+      ],
+    },
+    { label: "Info", links: [{ id: "rules", icon: <RulesIcon size={20} /> }] },
+  ];
+  if (isAdmin) groups.push({ label: "Commissioner", links: [{ id: "admin", icon: <AdminIcon size={20} /> }] });
+  return (
+    <aside className="sidenav" aria-label="Sections">
+      <a href="/" className="sidenav-brand">
+        <img src="/golfer-head.webp" alt="" width={40} height={40} />
+        <span>
+          <strong>{title}</strong>
+          <span className="muted small">{subline}</span>
+        </span>
+      </a>
+      <nav>
+        {groups.map((g) => (
+          <div key={g.label} className="sidenav-group">
+            <div className="nav-label" role="presentation">
+              {g.label}
+            </div>
+            {g.links.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                className="sidenav-link"
+                aria-current={tab === l.id ? "page" : undefined}
+                onClick={() => onSelect(l.id)}
+              >
+                {l.icon}
+                <span className="grow">{PAGE_LABEL[l.id]}</span>
+                {!!l.badge && (
+                  <span className="badge" aria-label={`${l.badge} waiting`}>
+                    {l.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <div className="sidenav-foot">{footer}</div>
+    </aside>
   );
 }
 
