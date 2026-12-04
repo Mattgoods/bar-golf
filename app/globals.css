@@ -108,7 +108,7 @@ a { color: inherit; }
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--soft); }
-body > .app .muted, .hero .muted, .topbar .muted { color: var(--soft-on-dark); }
+body > .app .muted, .hero .muted { color: var(--soft-on-dark); }
 body > .app .card .muted, .card .muted { color: var(--soft); }
 .small { font-size: 13px; }
 .under { color: var(--under); font-weight: 600; }
@@ -218,15 +218,6 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 input.strokes { width: 70px; flex: none; }
 .code-input { text-transform: uppercase; letter-spacing: 4px; text-align: center; font-size: 22px; font-weight: 700; }
 
-.topbar {
-  position: sticky; top: 0; z-index: 5;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: transparent;
-}
-.brand-mark { flex: none; display: block; width: 36px; height: 36px; border-radius: 50%; overflow: hidden; background: var(--green-glass); box-shadow: var(--rim-dark); }
-.brand-mark img { display: block; width: 100%; height: 100%; }
-.topbar .title { display: flex; flex-direction: column; min-width: 0; }
-.topbar .title strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .chip {
   background: var(--green-glass); color: var(--ink-on-dark); border: 0;
@@ -371,7 +362,7 @@ button, .button, a.mini {
   transition: scale var(--dur-press-up) var(--ease-out);
 }
 @media (prefers-reduced-motion: no-preference) {
-  button:not(:disabled):not(.link):not([role="tab"]):active,
+  button:not(:disabled):not(.link):not([role="tab"]):not(.hbtn):active,
   .button:active, a.mini:active {
     scale: .97;
     transition-duration: var(--dur-press-down);
@@ -535,7 +526,7 @@ body.sheet-open { overflow: hidden; }
 .sidenav { display: none; }
 @media (min-width: 900px) {
   .app { display: grid; grid-template-columns: 264px minmax(0, 1fr); align-items: start; }
-  .tabbar, .topbar { display: none; }
+  .tabbar { display: none; }
   .page { padding: 28px 24px 48px; }
   .toast { bottom: 24px; }
   .sidenav {
@@ -571,3 +562,72 @@ body.sheet-open { overflow: hidden; }
 .sidenav-link[aria-current="page"] .ico { color: var(--gold); }
 @media (hover: hover) { .sidenav-link:hover { background: rgba(255, 255, 255, .05); color: var(--ink-on-dark); } }
 .sidenav-foot { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 13px; }
+
+
+/* ---------- Header: glass buttons + inline title that folds in; large title on each screen ---------- */
+.app-main { padding-top: calc(18px + env(safe-area-inset-top)); }
+.appbar {
+  position: sticky; top: calc(18px + env(safe-area-inset-top)); z-index: 6;
+  height: 44px; margin: 0 16px;
+  display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center;
+}
+.appbar > :last-child { justify-self: end; }
+.hbtn {
+  position: relative; isolation: isolate; overflow: hidden;
+  height: 44px; min-width: 44px; padding: 0; border-radius: var(--r-pill);
+  background: var(--green-glass); color: var(--ink-on-dark);
+  -webkit-backdrop-filter: var(--blur-chrome); backdrop-filter: var(--blur-chrome);
+  box-shadow: var(--rim-dark), var(--shadow-card);
+  transition: scale 550ms var(--ease-out), box-shadow 550ms var(--ease-out);
+  --gx: 50%; --gy: 50%;
+}
+.hbtn::after { /* touch glow that follows the finger */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at var(--gx) var(--gy), rgba(255, 255, 255, .28), transparent 75%);
+  transition: opacity 550ms var(--ease-out);
+}
+.avatar-btn { width: 44px; justify-self: start; }
+.avatar-btn img { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.code-btn { padding: 0 16px; font-size: 15px; font-weight: 600; letter-spacing: .06em; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .hbtn:not(:disabled):active {
+    scale: 1.12; transition-duration: 180ms; transition-timing-function: var(--ease-pop);
+    box-shadow: var(--rim-dark), 0 14px 34px rgba(0, 0, 0, .4);
+  }
+  .hbtn:active::after { opacity: 1; transition-duration: 120ms; }
+}
+.appbar-title {
+  font-size: 17px; font-weight: 600; text-align: center; white-space: nowrap; padding: 0 8px;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity 200ms var(--ease-out), transform 250ms var(--ease-out);
+}
+.appbar-title[data-on="1"] { opacity: 1; transform: none; }
+.sentinel { height: 0; }
+
+.large-title-wrap { padding-top: 14px; margin-bottom: 4px; order: -2; }
+.large-title { font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -.02em; color: var(--ink-on-dark); padding-top: 14px; margin: 0; }
+.large-sub { font-size: 15px; color: var(--soft-on-dark); margin-top: 2px; }
+.photos-bar { min-height: 44px; }
+
+/* soft blur bands under the header (once scrolled) and behind the tab bar (always) */
+.bar-top, .bar-bottom { position: fixed; left: 0; right: 0; z-index: 5; pointer-events: none; }
+.bar-top {
+  top: 0; height: calc(env(safe-area-inset-top) + 82px); opacity: 0; transition: opacity 250ms var(--ease-out);
+  background: linear-gradient(rgba(14, 32, 24, .94), rgba(14, 32, 24, .86) 60%, transparent);
+  -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+  -webkit-mask-image: linear-gradient(#000 55%, transparent); mask-image: linear-gradient(#000 55%, transparent);
+}
+.bar-top[data-on="1"] { opacity: 1; }
+.bar-top::after { content: ""; position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 72px); height: .5px; background: rgba(255, 255, 255, .12); }
+.bar-bottom {
+  bottom: 0; height: calc(var(--bar-h) + 10px + env(safe-area-inset-bottom) + 28px);
+  background: linear-gradient(transparent, rgba(14, 32, 24, .6));
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  -webkit-mask-image: linear-gradient(transparent, #000 60%); mask-image: linear-gradient(transparent, #000 60%);
+}
+@media (min-width: 900px) {
+  .appbar, .bar-top, .bar-bottom { display: none; }
+  .app-main { padding-top: 0; }
+}
+
+a.sheet-row { text-decoration: none; }

@@ -215,8 +215,24 @@ function RoundShell({
 }) {
   const { game, me, isAdmin, code } = ctx;
   const [moreOpen, setMoreOpen] = useState(false);
+  const [meOpen, setMeOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const lensRef = useRef<LensHandle | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const titleText = tab === "hole" ? `Hole ${hole + 1}` : PAGE_LABEL[tab];
+
+  // The inline title and the top blur band show once the large title / top of page has scrolled away.
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting && e.boundingClientRect.top < 0), {
+      rootMargin: "-72px 0px 0px 0px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [tab]);
 
   const pages: Tab[] = isAdmin ? ["board", "hole", "votes", "photos", "rules", "admin"] : ["board", "hole", "votes", "photos", "rules"];
   const barItems: BarItem[] = [
@@ -259,18 +275,32 @@ function RoundShell({
       />
 
       <div className="app-main">
-        <header className="topbar">
-          <a href="/" className="brand-mark" aria-label="Bar Golf home">
-            <img src="/golfer-head.webp" alt="" width={36} height={36} />
-          </a>
-          <div className="title grow">
-            <strong>{game.meta.name}</strong>
-            <span className="muted small">{subline}</span>
+        <div className="bar-top" data-on={scrolled ? "1" : "0"} aria-hidden="true" />
+        <header className="appbar">
+          <button
+            type="button"
+            className="hbtn avatar-btn"
+            aria-label={`Menu: ${subline}`}
+            aria-haspopup="dialog"
+            {...glowProps}
+            onClick={() => setMeOpen(true)}
+          >
+            <img src="/golfer-head.webp" alt="" width={44} height={44} />
+          </button>
+          <div className="appbar-title" data-on={scrolled ? "1" : "0"} aria-hidden={!scrolled}>
+            {titleText}
           </div>
-          <ShareButton code={code} />
+          <ShareButton code={code} className="hbtn code-btn" />
         </header>
+        <div ref={sentinelRef} className="sentinel" aria-hidden="true" />
 
         <main ref={mainRef} className="page stack" role="tabpanel" aria-label={PAGE_LABEL[tab]}>
+          <div className="large-title-wrap">
+            <h1 ref={titleRef} className="large-title">
+              {titleText}
+            </h1>
+            {tab === "hole" && <p className="large-sub">{game.meta.holes[hole]?.bar}</p>}
+          </div>
           {tab === "board" && <Board {...ctx} sync={sync} onOpenHole={(i) => (setHole(i), go("hole"))} />}
           {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
           {tab === "votes" && <Votes {...ctx} />}
@@ -281,6 +311,7 @@ function RoundShell({
         </main>
       </div>
 
+      <div className="bar-bottom" aria-hidden="true" />
       <TabBar
         items={barItems}
         selected={barSelected}
@@ -306,6 +337,28 @@ function RoundShell({
               onClick={() => (go("admin"), setMoreOpen(false))}
             />
           )}
+        </div>
+      </Sheet>
+      <Sheet open={meOpen} onClose={() => setMeOpen(false)} title="You">
+        <div className="sheet-list">
+          <div className="sheet-row" style={{ cursor: "default" }}>
+            <span className="sheet-row-icon">
+              <img src="/golfer-head.webp" alt="" width={28} height={28} style={{ borderRadius: "50%" }} />
+            </span>
+            <span className="sheet-row-text">
+              <strong>{me ? nameOf(game, me) : "Commissioner"}</strong>
+              <span>{isAdmin && me ? "Commissioner" : me ? "Player" : "Watching as commissioner"}</span>
+            </span>
+            <span />
+          </div>
+          <a className="sheet-row" href="/">
+            <span className="sheet-row-icon"><HoleIcon /></span>
+            <span className="sheet-row-text">
+              <strong>Leave round</strong>
+              <span>Back to the start screen. Your scores stay saved.</span>
+            </span>
+            <ChevronIcon />
+          </a>
         </div>
       </Sheet>
       {toast && <div className="toast">{toast}</div>}
@@ -422,11 +475,25 @@ type Ctx = {
 const nameOf = (g: GameState, id: string) =>
   id === "admin" ? "the commissioner" : g.meta.players.find((p) => p.id === id)?.name ?? "someone";
 
-function ShareButton({ code }: { code: string }) {
+/** Header glass buttons grow when held, with a soft glow that follows the finger. */
+const glowProps = {
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => glowAt(e),
+  onPointerMove: (e: React.PointerEvent<HTMLElement>) => e.buttons && glowAt(e),
+};
+function glowAt(e: React.PointerEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  const r = el.getBoundingClientRect();
+  el.style.setProperty("--gx", `${e.clientX - r.left}px`);
+  el.style.setProperty("--gy", `${e.clientY - r.top}px`);
+}
+
+function ShareButton({ code, className = "chip" }: { code: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
-      className="chip"
+      className={className}
+      aria-live="polite"
+      {...(className.includes("hbtn") ? glowProps : {})}
       onClick={async () => {
         const url = `${window.location.origin}/g/${code}`;
         try {
@@ -439,7 +506,7 @@ function ShareButton({ code }: { code: string }) {
         } catch {}
       }}
     >
-      {copied ? "Link copied" : `Code ${code} ↗`}
+      {copied ? "Copied ✓" : `${code} ↗`}
     </button>
   );
 }
@@ -964,8 +1031,8 @@ function Photos({ game, me, isAdmin, act, code, refresh, flash, defaultHole }: C
   const shown = filter === "all" ? game.photos : game.photos.filter((p) => p.hole === filter);
   return (
     <>
-      <div className="row between">
-        <h2>Photos</h2>
+      <div className="row between photos-bar">
+        <span className="small muted">Everyone&apos;s photos from the night</span>
         {me && <PhotoUpload code={code} hole={filter === "all" ? defaultHole : filter} refresh={refresh} flash={flash} />}
       </div>
       <div className="chips">
