@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { GameState, PenaltyView, Photo } from "@/lib/types.ts";
-import { formatToPar, leaderboard } from "@/lib/scoring.ts";
+import { formatToPar, leaderboard, rankLabels } from "@/lib/scoring.ts";
 import { BASIC_RULES, HAZARD_RULES, VOTING_RULE } from "@/lib/defaults.ts";
 import {
   api,
@@ -28,6 +28,7 @@ export function GameApp({ code }: { code: string }) {
   const [tab, setTab] = useState<Tab>("board");
   const [hole, setHole] = useState<number | null>(null);
   const [toast, setToast] = useState("");
+  const [sync, setSync] = useState<Sync>({ at: 0, fails: 0 });
   const versionRef = useRef<number | null>(null);
 
   const flash = useCallback((msg: string) => {
@@ -46,6 +47,7 @@ export function GameApp({ code }: { code: string }) {
           setLoadError(data.error || "Could not load the round");
           return;
         }
+        setSync({ at: Date.now(), fails: 0 });
         if (data.unchanged) return;
         versionRef.current = data.version;
         // the commissioner reset this phone's name: forget it (only if this request carried our current token)
@@ -60,7 +62,8 @@ export function GameApp({ code }: { code: string }) {
         setGame(data);
         setLoadError("");
       } catch {
-        // offline for a moment; the next poll will retry
+        // offline for a moment; the next poll will retry, and the board shows it's stale
+        setSync((s) => ({ ...s, fails: s.fails + 1 }));
       }
     },
     [code],
@@ -184,7 +187,7 @@ export function GameApp({ code }: { code: string }) {
       </header>
 
       <main className="page stack">
-        {tab === "board" && <Board {...ctx} onOpenHole={(i) => (setHole(i), setTab("hole"))} />}
+        {tab === "board" && <Board {...ctx} sync={sync} onOpenHole={(i) => (setHole(i), setTab("hole"))} />}
         {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
         {tab === "votes" && <Votes {...ctx} />}
         {tab === "photos" && <Photos {...ctx} defaultHole={hole} />}
@@ -281,24 +284,49 @@ function ClaimView({
 
 // ---------------- Board ----------------
 
-function Board({ game, me, onOpenHole }: Ctx & { onOpenHole: (i: number) => void }) {
+type Sync = { at: number; fails: number };
+
+/** "Live" while polls succeed; after two misses (or 15s quiet) say what time the scores are from. */
+function SyncStatus({ sync }: { sync: Sync }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 5000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (!sync.at) return null;
+  const stale = sync.fails >= 2 || now - sync.at > 15000;
+  const time = new Date(sync.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return (
+    <p className={`sync ${stale ? "stale" : "live"}`} role="status">
+      <span className="sync-dot" aria-hidden="true" />
+      {stale ? `Can't reach the scores. Showing them as of ${time}.` : "Live"}
+    </p>
+  );
+}
+
+function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (i: number) => void }) {
   const rows = useMemo(() => leaderboard(game.meta, game.scores, game.penalties), [game]);
+  const ranks = useMemo(() => rankLabels(rows), [rows]);
   const pending = game.penalties.filter((p) => p.status === "pending").length;
   const totalPar = game.meta.holes.reduce((a, h) => a + h.par, 0);
   return (
     <>
-      <section className="card">
+      <SyncStatus sync={sync} />
+      <section className="card" aria-label="Leaderboard">
         <ol className="leaders">
           {rows.map((r, i) => {
-            const rank = i > 0 && rows[i - 1].toPar === r.toPar && rows[i - 1].thru === r.thru ? "" : i + 1;
+            const mine = r.playerId === me;
             return (
-              <li key={r.playerId} className={r.playerId === me ? "me" : ""}>
-                <span className="rank">{rank}</span>
+              <li key={r.playerId} className={mine ? "me" : ""}>
+                <span className="rank">{ranks[i]}</span>
                 <span className="who">
-                  {r.name}
+                  <span className="name">
+                    {r.name}
+                    {mine && <span className="you">You</span>}
+                  </span>
                   <span className="muted small">
                     {r.thru === 0 ? "Not started" : r.thru === game.meta.holes.length ? "Finished" : `Thru ${r.thru}`}
-                    {r.penaltyStrokes ? ` · ${r.penaltyStrokes} penalty` : ""}
+                    {r.penaltyStrokes ? ` · +${r.penaltyStrokes} penalty` : ""}
                   </span>
                 </span>
                 <span className={`topar ${r.toPar < 0 ? "under" : r.toPar > 0 ? "over" : ""}`}>
@@ -316,14 +344,14 @@ function Board({ game, me, onOpenHole }: Ctx & { onOpenHole: (i: number) => void
         )}
       </section>
 
-      <section className="card scroll-x">
+      <section className="card scroll-x" aria-label="Scorecard">
         <table className="scorecard">
           <thead>
             <tr>
               <th>Hole</th>
-              {game.meta.holes.map((_, i) => (
-                <th key={i}>
-                  <button className="link" onClick={() => onOpenHole(i)}>
+              {game.meta.holes.map((h, i) => (
+                <th key={i} className="hole-head">
+                  <button className="hole-link" onClick={() => onOpenHole(i)} aria-label={`Open hole ${i + 1}, ${h.bar}`}>
                     {i + 1}
                   </button>
                 </th>
@@ -342,11 +370,16 @@ function Board({ game, me, onOpenHole }: Ctx & { onOpenHole: (i: number) => void
             {rows.map((r) => (
               <tr key={r.playerId} className={r.playerId === me ? "me" : ""}>
                 <th>{r.name}</th>
-                {r.perHole.map((v, i) => (
-                  <td key={i} className={v === null ? "" : v < game.meta.holes[i].par ? "under" : v > game.meta.holes[i].par ? "over" : ""}>
-                    {v ?? "–"}
-                  </td>
-                ))}
+                {r.perHole.map((v, i) => {
+                  const par = game.meta.holes[i].par;
+                  const pen = r.holePenalties[i];
+                  return (
+                    <td key={i} className={v === null ? "" : v < par ? "under" : v > par ? "over" : ""}>
+                      {v ?? "–"}
+                      {pen > 0 && <sup className="pen" title={`Includes ${pen} penalty`}>+{pen}</sup>}
+                    </td>
+                  );
+                })}
                 <td>
                   <strong>{r.strokes}</strong>
                 </td>
@@ -354,7 +387,7 @@ function Board({ game, me, onOpenHole }: Ctx & { onOpenHole: (i: number) => void
             ))}
           </tbody>
         </table>
-        <p className="muted small">Hole scores include approved penalties. Tap a hole number to open it.</p>
+        <p className="muted small">Totals include approved penalties, marked +1, +2. Tap a hole number to open it.</p>
       </section>
     </>
   );

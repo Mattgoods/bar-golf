@@ -30,6 +30,7 @@ export interface LeaderRow {
   parPlayed: number;
   toPar: number;
   perHole: (number | null)[]; // sips + approved penalties per hole, null if not played
+  holePenalties: number[]; // approved penalty strokes per hole (also counted for unplayed holes)
 }
 
 export function leaderboard(
@@ -43,16 +44,16 @@ export function leaderboard(
     let sips = 0;
     let thru = 0;
     let parPlayed = 0;
+    const holePenalties = meta.holes.map((_, i) =>
+      approved.filter((p) => p.hole === i).reduce((a, p) => a + p.strokes, 0),
+    );
     const perHole = meta.holes.map((h, i) => {
-      const pen = approved.filter((p) => p.hole === i).reduce((a, p) => a + p.strokes, 0);
       const v = s[i];
-      if (typeof v === "number") {
-        sips += v;
-        thru += 1;
-        parPlayed += h.par;
-        return v + pen;
-      }
-      return pen > 0 ? pen : null;
+      if (typeof v !== "number") return null;
+      sips += v;
+      thru += 1;
+      parPlayed += h.par;
+      return v + holePenalties[i];
     });
     const penaltyStrokes = approved.reduce((a, p) => a + p.strokes, 0);
     const strokes = sips + penaltyStrokes;
@@ -66,9 +67,28 @@ export function leaderboard(
       parPlayed,
       toPar: strokes - parPlayed,
       perHole,
+      holePenalties,
     };
   });
-  return rows.sort((a, b) => a.toPar - b.toPar || b.thru - a.thru || a.name.localeCompare(b.name));
+  // players who haven't started go last; the rest by to-par, then holes played
+  return rows.sort(
+    (a, b) =>
+      Number(a.thru === 0) - Number(b.thru === 0) ||
+      a.toPar - b.toPar ||
+      b.thru - a.thru ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+/** Golf-style positions: ties share a place ("T2"), players who haven't started get none. */
+export function rankLabels(rows: LeaderRow[]): string[] {
+  const started = rows.filter((r) => r.thru > 0);
+  return rows.map((r) => {
+    if (r.thru === 0) return "";
+    const place = 1 + started.filter((o) => o.toPar < r.toPar).length;
+    const tied = started.filter((o) => o.toPar === r.toPar).length > 1;
+    return `${tied ? "T" : ""}${place}`;
+  });
 }
 
 export function formatToPar(n: number): string {
