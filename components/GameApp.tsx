@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { GameState, PenaltyView, Photo } from "@/lib/types.ts";
 import { formatToPar, leaderboard, rankLabels } from "@/lib/scoring.ts";
+import { fullTime, plural, timeAgo } from "@/lib/format.ts";
 import { BASIC_RULES, HAZARD_RULES, VOTING_RULE } from "@/lib/defaults.ts";
 import {
   api,
@@ -282,6 +283,20 @@ function ClaimView({
   );
 }
 
+/** "5 min ago", kept fresh every 30s, with the full time on hover. */
+function TimeAgo({ ts }: { ts: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  return (
+    <time dateTime={new Date(ts).toISOString()} title={fullTime(ts)}>
+      {timeAgo(ts, now)}
+    </time>
+  );
+}
+
 // ---------------- Board ----------------
 
 type Sync = { at: number; fails: number };
@@ -326,7 +341,7 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
                   </span>
                   <span className="muted small">
                     {r.thru === 0 ? "Not started" : r.thru === game.meta.holes.length ? "Finished" : `Thru ${r.thru}`}
-                    {r.penaltyStrokes ? ` · +${r.penaltyStrokes} penalty` : ""}
+                    {r.penaltyStrokes ? ` · ${plural(r.penaltyStrokes, "penalty stroke")}` : ""}
                   </span>
                 </span>
                 <span className={`topar ${r.toPar < 0 ? "under" : r.toPar > 0 ? "over" : ""}`}>
@@ -356,7 +371,7 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
                   </button>
                 </th>
               ))}
-              <th>Tot</th>
+              <th>Total</th>
             </tr>
             <tr className="par">
               <th>Par</th>
@@ -499,7 +514,7 @@ function HoleView({ game, me, isAdmin, act, code, refresh, flash, hole, setHole 
           <h3>Photos from here</h3>
           {me && <PhotoUpload code={code} hole={hole} refresh={refresh} flash={flash} />}
         </div>
-        {holePhotos.length ? <PhotoGrid photos={holePhotos} game={game} me={me} isAdmin={isAdmin} act={act} /> : <p className="muted small">No photos yet.</p>}
+        {holePhotos.length ? <PhotoGrid photos={holePhotos} game={game} me={me} isAdmin={isAdmin} act={act} /> : <p className="muted small">No photos from this bar yet.</p>}
       </section>
     </>
   );
@@ -563,12 +578,12 @@ function PenaltyRow({ p, game, me, isAdmin, act }: { p: PenaltyView } & Pick<Ctx
           </strong>
           <div className="small">{p.label}</div>
           <div className="muted small">
-            Hole {p.hole + 1} · called by {p.proposerId === me ? "you" : nameOf(game, p.proposerId)}
+            Hole {p.hole + 1} · called by {p.proposerId === me ? "you" : nameOf(game, p.proposerId)} · <TimeAgo ts={p.createdAt} />
           </div>
         </div>
         <span className={`status ${p.status}`}>
-          {p.status === "pending" ? `${yes}/${p.voters.length} yes` : p.status}
-          {p.override ? " (commish)" : ""}
+          {p.status === "pending" ? `${yes} of ${p.voters.length} yes` : p.status === "approved" ? "Counts" : "Thrown out"}
+          {p.override ? " (commissioner)" : ""}
         </span>
       </div>
       {canVote && (
@@ -594,7 +609,7 @@ function PenaltyRow({ p, game, me, isAdmin, act }: { p: PenaltyView } & Pick<Ctx
               <li key={v} className="row between">
                 <span>
                   {nameOf(game, v)}: {vote ? (vote.vote === "yes" ? "yes" : "no") : "waiting"}
-                  {vote?.byAdmin ? " (by commish)" : ""}
+                  {vote?.byAdmin ? " (voted by the commissioner)" : ""}
                 </span>
                 {isAdmin && v !== me && (
                   <span className="row gap">
@@ -641,7 +656,7 @@ function Votes(ctx: Ctx) {
     <>
       <section className="stack">
         <h2>Needs your vote</h2>
-        {mine.length === 0 && <p className="muted">Nothing to vote on right now.</p>}
+        {mine.length === 0 && <p className="muted">Nothing to vote on right now. When someone calls a penalty, it shows up here.</p>}
         {mine.map((p) => (
           <PenaltyRow key={p.id} p={p} {...ctx} />
         ))}
@@ -716,7 +731,7 @@ function PhotoGrid({ photos, game, me, isAdmin, act }: { photos: Photo[] } & Pic
           <img src={open.url} alt="" />
           <div className="lightbox-bar" onClick={(e) => e.stopPropagation()}>
             <span>
-              {nameOf(game, open.playerId)} · Hole {open.hole + 1}, {game.meta.holes[open.hole]?.bar}
+              {nameOf(game, open.playerId)} · Hole {open.hole + 1}, {game.meta.holes[open.hole]?.bar} · <TimeAgo ts={open.createdAt} />
             </span>
             <span className="row gap">
               <a className="mini" href={open.url} target="_blank" rel="noreferrer" download>
@@ -771,7 +786,7 @@ function Photos({ game, me, isAdmin, act, code, refresh, flash, defaultHole }: C
       {shown.length ? (
         <PhotoGrid photos={shown} game={game} me={me} isAdmin={isAdmin} act={act} />
       ) : (
-        <p className="muted">No photos yet.</p>
+        <p className="muted">No photos yet. Everyone's photos from the night collect here.</p>
       )}
     </>
   );

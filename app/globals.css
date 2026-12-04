@@ -12,9 +12,39 @@
   --water: #2b6cb0;
   --bunker: #a97b2c;
   --radius: 14px;
+  /* added for the polish pass, derived from the colors above */
+  --faint: #8d9088;          /* faint text on cards (between --muted and --line) */
+  --faint-on-bg: #7f998a;    /* faint text on the dark green page */
+  --muted-on-bg: #a9b8ae;    /* muted text on the dark green page (was hard-coded) */
+  --sunken: #ebe5d6;         /* subtle/hover background on cards, ~4% darker than --card */
+  --sunken-on-bg: rgba(255, 255, 255, .05); /* subtle/hover background on the dark page */
+  --accent-ink: #8a6210;     /* darker gold: focus ring on cream cards, where --accent is too faint */
+  --focus: var(--accent);
+
+  /* motion tokens */
+  --ease-out: cubic-bezier(.2, .9, .3, 1);
+  --ease-enter: cubic-bezier(.2, .8, .2, 1);
+  --ease-exit: cubic-bezier(.4, 0, 1, 1);
+  --ease-collapse: cubic-bezier(.4, 0, .2, 1);
+  --ease-glide: cubic-bezier(.3, .9, .3, 1);
+  --ease-fill: cubic-bezier(.25, .8, .25, 1);
+  --dur-press-down: 80ms;
+  --dur-press-up: 160ms;
+  --dur-enter: 360ms;
+  --dur-sheet-in: 280ms;
+  --dur-sheet-out: 220ms;
   --me: #f3e3b4;            /* your own row */
   --me-line: #9a6b0c;
   color-scheme: light;
+}
+.card { --focus: var(--accent-ink); }
+
+/* Reduced motion: every animation and transition in the app is off; end states show immediately. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -44,7 +74,7 @@ a { color: inherit; }
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--muted); }
-body > .app .muted, .hero .muted, .topbar .muted { color: #a9b8ae; }
+body > .app .muted, .hero .muted, .topbar .muted { color: var(--muted-on-bg); }
 body > .app .card .muted, .card .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .under { color: var(--under); font-weight: 600; }
@@ -115,7 +145,7 @@ input.strokes { width: 70px; flex: none; }
   padding-bottom: env(safe-area-inset-bottom);
 }
 .tabbar button {
-  flex: 1; background: none; color: #a9b8ae; padding: 14px 2px; border-radius: 0; font-size: 14px; position: relative;
+  flex: 1; background: none; color: var(--muted-on-bg); padding: 14px 2px; border-radius: 0; font-size: 14px; position: relative;
 }
 .tabbar button.active { color: var(--accent); font-weight: 700; }
 .badge {
@@ -231,3 +261,41 @@ input.strokes { width: 70px; flex: none; }
 
 .course { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
 ul { margin: 0; padding-left: 20px; }
+
+/* 1. Press feedback: clickable things dip to 97% while held. Uses `scale`, not `transform`. */
+button, .button, a.mini {
+  transition: scale var(--dur-press-up) var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):not(.link):active,
+  .button:active, a.mini:active {
+    scale: .97;
+    transition-duration: var(--dur-press-down);
+    transition-timing-function: linear;
+  }
+}
+
+/* 2. Hover and focus states */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offset: 0; border-color: var(--focus); }
+.option:focus-visible, .tabbar button:focus-visible { outline-offset: -2px; }
+.card { overflow: clip; }
+@media (hover: hover) {
+  .option:not(:disabled):not(.active):hover { background: var(--sunken); }
+  .card .chip:not(:disabled):not(.active):hover, .card button.mini:not(:disabled):hover { background: var(--sunken); filter: brightness(.97); }
+  .chip:not(:disabled):not(.active):hover, .hole-chip:not(.active):hover { background: #1a4430; }
+  .tabbar button:not(.active):hover { background: var(--sunken-on-bg); color: var(--card); }
+  .secondary:not(:disabled):hover { background: var(--sunken-on-bg); }
+  .card .secondary:not(:disabled):hover { background: var(--sunken); }
+  .primary:not(:disabled):hover { filter: brightness(1.05); }
+  .stepper > button:not(:disabled):hover { background: #ddd5c3; }
+  .photo:hover img { opacity: .9; }
+}
+
+/* 3. Numbers that line up and don't change width */
+.leaders, .scorecard, .stepper-value .num, .status, .badge, .par-pill, .hole-chip, .option .over, .plain .over, input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+.scorecard td:last-child, .scorecard th:last-child { text-align: right; }
+/* penalty cards sit on the dark page outside .card: keep their muted text readable */
+.penalty .muted { color: var(--muted); }
