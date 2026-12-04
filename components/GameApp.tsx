@@ -15,6 +15,7 @@ import {
   setPlayerToken,
   shrinkImage,
 } from "@/lib/client.ts";
+import { NotifyCard, takeInstallParams } from "./NotifyCard.tsx";
 import { CourseEditor, PlayersEditor, type CourseDraft } from "./CourseEditor.tsx";
 
 type Tab = "board" | "hole" | "votes" | "photos" | "rules" | "admin";
@@ -77,6 +78,7 @@ export function GameApp({ code }: { code: string }) {
       setAdminToken(code, m[1]);
       history.replaceState(null, "", window.location.pathname);
     }
+    if (takeInstallParams(code)) history.replaceState(null, "", window.location.pathname);
     setIsAdmin(!!getAdminToken(code));
     const p = getPlayerToken(code);
     if (p) setMe(p.split(":")[0]);
@@ -197,6 +199,7 @@ export function GameApp({ code }: { code: string }) {
         {tab === "photos" && <Photos {...ctx} defaultHole={hole} />}
         {tab === "rules" && <Rules game={game} />}
         {tab === "admin" && isAdmin && <Admin {...ctx} />}
+        {(tab === "board" || tab === "rules") && <NotifyCard code={code} me={me} compact={tab === "board"} />}
       </main>
 
       <nav className="tabbar">

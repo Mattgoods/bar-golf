@@ -29,3 +29,12 @@ Without database settings the app keeps everything in memory, which is fine for 
 ```
 npm test
 ```
+
+## Phone notifications
+
+Phones can get push notifications when someone finishes a hole, a penalty needs a vote or is decided, the lead changes, or a photo is posted. Each phone picks which ones it wants (Rules tab).
+
+- **iPhone (iOS 16.4+):** open the round link in Safari, tap "Set up notifications", then Share, Add to Home Screen. Open Bar Golf from the new icon (you stay signed in as the same player) and tap "Turn on notifications".
+- **Android:** tap "Turn on notifications" in Chrome.
+
+Nothing to configure: the push keys (VAPID) are generated once and kept in Redis under `push:vapid`. Subscriptions live in `g:<code>:push`.
