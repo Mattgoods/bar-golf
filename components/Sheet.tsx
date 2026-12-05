@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -77,9 +78,10 @@ export function Sheet({
 
   useEffect(() => () => document.body.classList.remove("sheet-open"), []);
 
-  if (!mounted) return null;
+  if (!mounted || typeof document === "undefined") return null;
 
-  return (
+  // Rendered in <body>: a card's backdrop-filter would otherwise trap this fixed layer inside the card.
+  return createPortal(
     <div
       className="sheet-layer"
       onKeyDown={(e) => {
@@ -114,6 +116,7 @@ export function Sheet({
         </div>
         <div className="sheet-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

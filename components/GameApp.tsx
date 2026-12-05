@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import type { GameState, PenaltyView, Photo } from "@/lib/types.ts";
 import { formatToPar, leaderboard, rankLabels } from "@/lib/scoring.ts";
 import { fullTime, plural, timeAgo } from "@/lib/format.ts";
 import { bigToPar, heroSummary } from "@/lib/hero.ts";
+import { flushScore, getStatus, peekPending, queueScore, resumeQueue, setSavedHandler, subscribe, type SaveStatus } from "@/lib/saveQueue.ts";
 import { BASIC_RULES, HAZARD_RULES, VOTING_RULE } from "@/lib/defaults.ts";
 import {
   api,
@@ -20,6 +21,8 @@ import { NotifyCard, takeInstallParams } from "./NotifyCard.tsx";
 import { CourseEditor, PlayersEditor, type CourseDraft } from "./CourseEditor.tsx";
 import { TabBar, type BarItem, type LensHandle } from "./TabBar.tsx";
 import { Sheet } from "./Sheet.tsx";
+import { RollingNumber } from "./Rolling.tsx";
+import { ConfirmButton } from "./ConfirmButton.tsx";
 import { useSwipeTabs } from "./useSwipeTabs.ts";
 import { AdminIcon, BoardIcon, ChevronIcon, HoleIcon, MoreIcon, PhotosIcon, RulesIcon, VotesIcon } from "./Icons.tsx";
 
@@ -88,6 +91,13 @@ export function GameApp({ code }: { code: string }) {
     const p = getPlayerToken(code);
     if (p) setMe(p.split(":")[0]);
   }, [code]);
+
+  // scores that were tapped but not yet saved (offline, or the page closed): send them now
+  useEffect(() => {
+    setSavedHandler(() => refresh(true));
+    resumeQueue(code);
+    return () => setSavedHandler(null);
+  }, [code, refresh]);
 
   // polling
   useEffect(() => {
@@ -303,7 +313,7 @@ function RoundShell({
             {tab === "hole" && <p className="large-sub">{game.meta.holes[hole]?.bar}</p>}
           </div>
           {tab === "board" && <Board {...ctx} sync={sync} onOpenHole={(i) => (setHole(i), go("hole"))} />}
-          {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} />}
+          {tab === "hole" && <HoleView {...ctx} hole={hole} setHole={setHole} onSetDrink={isAdmin ? () => go("admin") : undefined} />}
           {tab === "votes" && <Votes {...ctx} />}
           {tab === "photos" && <Photos {...ctx} defaultHole={hole} />}
           {tab === "rules" && <Rules game={game} />}
@@ -684,8 +694,14 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
         >
           <span className="hero-eyebrow">{me ? "Your score" : "Leader"}</span>
           <span className="hero-row" aria-hidden="true">
-            <span className={`hero-num ${parClass(hero.toPar)}`}>{bigToPar(hero.toPar)}</span>
-            {hero.started && <span className="hero-sips">{plural(hero.sips, "sip")}</span>}
+            <span className={`hero-num ${parClass(hero.toPar)}`}>
+              <RollingNumber value={bigToPar(hero.toPar)} ms={700} />
+            </span>
+            {hero.started && (
+              <span className="hero-sips">
+                <RollingNumber value={hero.sips} ms={700} /> {hero.sips === 1 ? "sip" : "sips"}
+              </span>
+            )}
           </span>
           <span className="hero-sub" aria-hidden="true">{hero.subline}</span>
           <span className="segs" aria-hidden="true">
@@ -728,8 +744,12 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
                       {r.penaltyStrokes ? ` \u00b7 ${plural(r.penaltyStrokes, "penalty stroke")}` : ""}
                     </span>
                   </span>
-                  <span className={`pill ${parClass(r.toPar)}`}>{bigToPar(r.toPar)}</span>
-                  <span className="strokes">{r.strokes}</span>
+                  <span className={`pill ${parClass(r.toPar)}`}>
+                    <RollingNumber value={bigToPar(r.toPar)} ms={220} />
+                  </span>
+                  <span className="strokes">
+                    <RollingNumber value={r.strokes} ms={220} />
+                  </span>
                 </button>
               </li>
             );
@@ -808,15 +828,77 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
 
 // ---------------- Hole ----------------
 
-function HoleView({ game, me, isAdmin, act, code, refresh, flash, hole, setHole }: Ctx & { hole: number; setHole: (n: number) => void }) {
+const parWords = (sips: number, par: number) =>
+  sips === par ? "Par" : sips < par ? `${par - sips} under par` : `${sips - par} over par`;
+
+function HoleView({
+  game,
+  me,
+  isAdmin,
+  act,
+  code,
+  refresh,
+  flash,
+  hole,
+  setHole,
+  onSetDrink,
+}: Ctx & { hole: number; setHole: (n: number) => void; onSetDrink?: () => void }) {
   const h = game.meta.holes[hole];
   const mySaved = me ? game.scores[me]?.[hole] : undefined;
-  const [sips, setSips] = useState<number>(mySaved ?? h.par);
-  const [dirty, setDirty] = useState(false);
+  // Local value: taps show instantly; the save follows in the background (see lib/saveQueue.ts).
+  const [value, setValue] = useState<number | null>(() => peekPending(code, hole) ?? mySaved ?? null);
+  const status = useSyncExternalStore(
+    subscribe,
+    () => getStatus(code, hole),
+    () => "idle" as SaveStatus,
+  );
+
+  // New hole (or a score changed by the commissioner): take the server's value unless a save of ours is pending.
   useEffect(() => {
-    if (!dirty) setSips(mySaved ?? h.par);
-  }, [mySaved, h.par, dirty, hole]);
-  useEffect(() => setDirty(false), [hole]);
+    const st = getStatus(code, hole);
+    if (st === "waiting" || st === "saving" || st === "failed") return;
+    setValue(mySaved ?? null);
+  }, [mySaved, hole, code]);
+  useEffect(() => {
+    setValue(peekPending(code, hole) ?? mySaved ?? null);
+    // leaving this hole or screen: send anything still waiting right away
+    return () => flushScore(code, hole);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hole, code]);
+
+  const bump = (delta: 1 | -1) => {
+    const next = value === null ? (delta === 1 ? 1 : null) : Math.min(30, Math.max(1, value + delta));
+    if (next === null || next === value) return;
+    setValue(next);
+    queueScore(code, hole, next);
+    try {
+      navigator.vibrate?.(8);
+    } catch {}
+    const el = numRef.current;
+    if (el && !reducedMotion()) {
+      el.getAnimations().forEach((a) => a.cancel());
+      el.animate([{ scale: 1 }, { scale: 1.08 }, { scale: 1 }], { duration: 260, easing: "cubic-bezier(.2, .9, .3, 1)" });
+    }
+  };
+  const numRef = useRef<HTMLDivElement>(null);
+
+  // "Saving…" only if it takes a moment; "Saved" holds 1.6s then fades.
+  const [slow, setSlow] = useState(false);
+  const [savedShown, setSavedShown] = useState<"off" | "on" | "fading">("off");
+  useEffect(() => {
+    setSlow(false);
+    if (status === "waiting" || status === "saving") {
+      const t = window.setTimeout(() => setSlow(true), 400);
+      return () => window.clearTimeout(t);
+    }
+    if (status === "saved") {
+      setSavedShown("on");
+      const t1 = window.setTimeout(() => setSavedShown("fading"), 1600);
+      const t2 = window.setTimeout(() => setSavedShown("off"), 1900);
+      return () => (window.clearTimeout(t1), window.clearTimeout(t2));
+    }
+    setSavedShown("off");
+  }, [status]);
 
   const holePenalties = game.penalties.filter((p) => p.hole === hole);
   const holePhotos = game.photos.filter((p) => p.hole === hole);
@@ -840,7 +922,18 @@ function HoleView({ game, me, isAdmin, act, code, refresh, flash, hole, setHole 
           <span className="par-pill">Par {h.par}</span>
         </div>
         <h2>{h.bar}</h2>
-        <p className="drink">{h.drink || "Drink not set yet"}</p>
+        {h.drink ? (
+          <p className="drink">{h.drink}</p>
+        ) : (
+          <div className="row between">
+            <p className="drink unset">Drink not set yet</p>
+            {onSetDrink && (
+              <button type="button" className="mini" onClick={onSetDrink}>
+                Set drink
+              </button>
+            )}
+          </div>
+        )}
         {h.hazard !== "none" && (
           <div className={`hazard ${h.hazard}`}>
             <strong>{HAZARD_RULES[h.hazard].title}.</strong> {HAZARD_RULES[h.hazard].rule}
@@ -853,50 +946,65 @@ function HoleView({ game, me, isAdmin, act, code, refresh, flash, hole, setHole 
         <section className="card stack">
           <h3>Your sips</h3>
           <div className="stepper">
-            <button aria-label="One fewer sip" onClick={() => (setSips(Math.max(1, sips - 1)), setDirty(true))}>
+            <button type="button" className="pop-btn" aria-label="One fewer sip" disabled={value === null || value <= 1} onClick={() => bump(-1)}>
               −
             </button>
             <div className="stepper-value">
-              <span className="num">{sips}</span>
-              <span className={`small ${sips < h.par ? "under" : sips > h.par ? "over" : "muted"}`}>
-                {sips === 1 ? "Hole in one!" : formatToPar(sips - h.par)}
+              <div ref={numRef} className="num">
+                {value === null ? <span aria-label="No sips logged yet">–</span> : <RollingNumber value={value} ms={220} label={plural(value, "sip")} />}
+              </div>
+              <span key={value === null ? "none" : parWords(value, h.par)} className={`par-words ${value === null ? "none" : parClass(value - h.par)}`}>
+                {value === null ? "Tap + to log your sips" : value === 1 ? "Hole in one!" : parWords(value, h.par)}
               </span>
             </div>
-            <button aria-label="One more sip" onClick={() => (setSips(Math.min(30, sips + 1)), setDirty(true))}>
+            <button type="button" className="pop-btn" aria-label="One more sip" onClick={() => bump(1)}>
               +
             </button>
           </div>
-          <button
-            className="primary big"
-            disabled={mySaved === sips && !dirty}
-            onClick={async () => {
-              await act({ type: "score", hole, sips }, `Saved ${sips} for hole ${hole + 1}`).catch(() => {});
-              setDirty(false);
-            }}
-          >
-            {mySaved === undefined ? "Save my score" : mySaved === sips && !dirty ? `Saved: ${mySaved}` : "Update my score"}
-          </button>
+          <div className="save-status" role="status" aria-live="polite">
+            {status === "failed" ? (
+              <span className="bad">Not saved yet. Will retry when you&apos;re back online.</span>
+            ) : slow ? (
+              <span className="muted-s">Saving…</span>
+            ) : savedShown !== "off" ? (
+              <span className={`ok ${savedShown === "fading" ? "fading" : ""}`}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M5 12.5l4.5 4.5L19 7.5" />
+                </svg>
+                Saved
+              </span>
+            ) : null}
+          </div>
         </section>
       )}
 
       <section className="card">
         <h3>Everyone on this hole</h3>
-        <ul className="plain">
+        <ul className="plain who-list">
           {game.meta.players.map((p) => {
             const v = game.scores[p.id]?.[hole];
             return (
               <li key={p.id} className="row between">
                 <span>{p.name}</span>
-                <span className={v === undefined ? "muted" : v < h.par ? "under" : v > h.par ? "over" : ""}>
-                  {v === undefined ? "–" : `${v} sip${v === 1 ? "" : "s"}`}
-                </span>
+                {v === undefined ? (
+                  <span className="not-logged">Not logged</span>
+                ) : (
+                  <span className="row gap">
+                    <span className="hole-sips">
+                      <RollingNumber value={v} ms={220} label={plural(v, "sip")} />
+                    </span>
+                    <span className={`pill ${parClass(v - h.par)}`}>
+                      <RollingNumber value={bigToPar(v - h.par)} ms={220} />
+                    </span>
+                  </span>
+                )}
               </li>
             );
           })}
         </ul>
       </section>
 
-      <ProposePenalty game={game} me={me} isAdmin={isAdmin} act={act} hole={hole} />
+      <ProposePenalty game={game} me={me} isAdmin={isAdmin} hole={hole} code={code} refresh={refresh} />
 
       {holePenalties.length > 0 && (
         <section className="card stack">
@@ -918,44 +1026,71 @@ function HoleView({ game, me, isAdmin, act, code, refresh, flash, hole, setHole 
   );
 }
 
-function ProposePenalty({ game, me, isAdmin, act, hole }: Pick<Ctx, "game" | "me" | "isAdmin" | "act"> & { hole: number }) {
+function ProposePenalty({
+  game,
+  me,
+  isAdmin,
+  hole,
+  code,
+  refresh,
+}: Pick<Ctx, "game" | "me" | "isAdmin" | "code" | "refresh"> & { hole: number }) {
   const [target, setTarget] = useState("");
   const [typeId, setTypeId] = useState("");
+  const [open, setOpen] = useState(false);
   if (!me && !isAdmin) return null;
   const type = game.meta.penaltyTypes.find((t) => t.id === typeId);
   return (
     <section className="card stack">
       <h3>Call a penalty</h3>
-      <div className="chips">
+      <div className="chips" role="group" aria-label="Who is it for?">
         {game.meta.players.map((p) => (
-          <button key={p.id} className={`chip ${target === p.id ? "active" : ""}`} onClick={() => setTarget(p.id)}>
+          <button key={p.id} type="button" className={`chip ${target === p.id ? "active" : ""}`} aria-pressed={target === p.id} onClick={() => setTarget(p.id)}>
             {p.id === me ? "Me" : p.name}
           </button>
         ))}
       </div>
       <div className="stack tight">
         {game.meta.penaltyTypes.map((t) => (
-          <button key={t.id} className={`option ${typeId === t.id ? "active" : ""}`} onClick={() => setTypeId(t.id)}>
+          <button
+            key={t.id}
+            type="button"
+            className="option"
+            disabled={!target}
+            onClick={() => {
+              setTypeId(t.id);
+              setOpen(true);
+            }}
+          >
             <span>{t.label}</span>
-            <span className="over">+{t.strokes}</span>
+            <span className="pen-amt">+{t.strokes}</span>
           </button>
         ))}
       </div>
-      <button
-        className="primary"
-        disabled={!target || !type}
-        onClick={async () => {
-          await act(
-            { type: "propose", targetId: target, typeId, hole },
-            `Penalty sent to a vote: ${nameOf(game, target)} +${type?.strokes}`,
-          ).catch(() => {});
-          setTarget("");
-          setTypeId("");
-        }}
-      >
-        {target && type ? `Propose +${type.strokes} for ${nameOf(game, target)}` : "Pick a player and a penalty"}
-      </button>
-      <p className="muted small">Everyone except the penalized player has to vote yes.</p>
+      <p className="muted small">
+        {target ? "Everyone except the penalized player has to vote yes." : "Pick who it's for, then the penalty."}
+      </p>
+      <Sheet open={open && !!target && !!type} onClose={() => setOpen(false)} title="Call a penalty">
+        <div className="sheet-confirm">
+          <p>
+            Call <strong>+{type?.strokes}</strong> on <strong>{target ? nameOf(game, target) : ""}</strong> for {type?.label?.toLowerCase()}?
+          </p>
+          <p className="small soft-on-dark">It goes to a vote. Everyone else has to say yes before it counts.</p>
+          <ConfirmButton
+            className="primary"
+            label="Call it"
+            doneLabel="Called"
+            onRun={async () => {
+              await api(code, { type: "propose", targetId: target, typeId, hole });
+              await refresh(true);
+            }}
+            onDone={() => {
+              setOpen(false);
+              setTarget("");
+              setTypeId("");
+            }}
+          />
+        </div>
+      </Sheet>
     </section>
   );
 }
@@ -980,7 +1115,15 @@ function PenaltyRow({ p, game, me, isAdmin, act }: { p: PenaltyView } & Pick<Ctx
           </div>
         </div>
         <span className={`status ${p.status}`}>
-          {p.status === "pending" ? `${yes} of ${p.voters.length} yes` : p.status === "approved" ? "Counts" : "Thrown out"}
+          {p.status === "pending" ? (
+            <>
+              <RollingNumber value={yes} ms={220} /> of {p.voters.length} yes
+            </>
+          ) : p.status === "approved" ? (
+            "Counts"
+          ) : (
+            "Thrown out"
+          )}
           {p.override ? " (commissioner)" : ""}
         </span>
       </div>
