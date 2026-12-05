@@ -709,3 +709,61 @@ a.sheet-row { text-decoration: none; }
 .scorecard tr.me { background: var(--gold-wash); }
 .scorecard tr.me th:first-child { border-radius: var(--r-inner) 0 0 var(--r-inner); }
 .scorecard tr.me td:last-child { border-radius: 0 var(--r-inner) var(--r-inner) 0; }
+
+
+/* ---------- Rolling numbers ---------- */
+.roll { display: inline-flex; align-items: flex-start; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.roll-digit { display: inline-block; height: 1.05em; overflow: hidden; vertical-align: top; }
+.roll-strip {
+  display: flex; flex-direction: column;
+  transform: translateY(calc(var(--d) * -1.05em));
+  transition: transform var(--roll-ms, 220ms) var(--ease-roll);
+}
+.roll-strip > span { display: block; height: 1.05em; line-height: 1.05em; }
+.roll-char { display: inline-block; height: 1.05em; line-height: 1.05em; animation: roll-fade 200ms var(--ease-out); }
+@keyframes roll-fade { from { opacity: 0; } to { opacity: 1; } }
+.pill .roll, .strokes .roll, .hole-sips .roll { vertical-align: top; }
+
+/* ---------- Hole: sips counter ---------- */
+.stepper { gap: 8px; }
+.stepper-value { flex: 1; min-width: 0; }
+.stepper-value .num { font-size: 88px; font-weight: 700; line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--ink); text-align: center; }
+.stepper > button { width: 64px; height: 64px; font-size: 28px; font-weight: 600; color: var(--ink); }
+.stepper > button:disabled { opacity: .4; }
+.par-words { font-size: 16px; font-weight: 600; color: var(--ink); min-height: 22px; animation: roll-fade 200ms var(--ease-out); text-align: center; }
+.par-words.under { color: var(--under); }
+.par-words.over { color: var(--over); }
+.par-words.none { color: var(--soft); font-weight: 500; }
+.pop-btn { transition: scale 300ms var(--ease-out), box-shadow 300ms var(--ease-out); }
+@media (prefers-reduced-motion: no-preference) {
+  .pop-btn:not(:disabled):active {
+    scale: 1.12; transition-duration: 180ms; transition-timing-function: var(--ease-pop);
+    box-shadow: inset 0 0 18px rgba(255, 255, 255, .5), 0 8px 18px rgba(0, 0, 0, .18);
+  }
+}
+.save-status { height: 22px; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+.save-status .muted-s { color: var(--faint); }
+.save-status .ok { display: inline-flex; align-items: center; gap: 5px; color: var(--under); font-weight: 600; animation: roll-fade 150ms var(--ease-out); transition: opacity 300ms ease; }
+.save-status .ok.fading { opacity: 0; }
+.save-status .bad { color: var(--over); font-weight: 600; text-align: center; }
+.drink { color: var(--soft); font-size: 17px; font-weight: 500; }
+.drink.unset { color: var(--faint); font-style: italic; }
+.hole-card h2 { font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+
+.who-list li { min-height: 52px; align-items: center; }
+.hole-sips { font-size: 16px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.not-logged { font-size: 14px; color: var(--soft); }
+.pen-amt { color: var(--over); font-weight: 700; font-variant-numeric: tabular-nums; }
+.option:disabled { opacity: .5; }
+
+/* ---------- confirm in place ---------- */
+.spinner {
+  display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px;
+  border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 700ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.error-inline { color: var(--over-on-dark); font-size: 14px; margin-top: 6px; }
+.card .error-inline { color: var(--over); }
+.sheet-confirm { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 14px; }
+.sheet-confirm p { font-size: 17px; }
+.sheet-confirm .soft-on-dark { color: var(--soft-on-dark); }
