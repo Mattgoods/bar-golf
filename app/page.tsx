@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CourseEditor, PlayersEditor, type CourseDraft } from "@/components/CourseEditor.tsx";
 import { DEFAULT_PENALTIES, defaultHoles } from "@/lib/defaults.ts";
@@ -18,6 +18,7 @@ export default function Home() {
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const codeRef = useRef<HTMLInputElement>(null);
 
   async function create() {
     setBusy(true);
@@ -57,31 +58,79 @@ export default function Home() {
     );
   }
 
+  const code = joinCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 5);
+  const ready = code.length === 5;
+
+  async function join() {
+    if (!ready || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/games/${code}`, { cache: "no-store" });
+      if (res.status === 404) {
+        setError("No round with that code. Check with whoever started it.");
+        shake();
+        setBusy(false);
+        return;
+      }
+    } catch {
+      // offline: let the round page show its own message
+    }
+    router.push(`/g/${code}`);
+  }
+
+  function shake() {
+    const el = codeRef.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    el.animate(
+      [0, -6, 6, -4, 4, 0].map((x) => ({ transform: `translateX(${x}px)` })),
+      { duration: 320, easing: "ease-out" },
+    );
+  }
+
   return (
-    <main className="page stack hero">
-      <img className="logo" src="/golfer.webp" alt="" width={200} height={232} />
-      <h1>Bar Golf</h1>
+    <main className="page stack hero join">
+      <div className="join-mascot">
+        <img className="logo" src="/golfer.webp" alt="" width={200} height={232} />
+      </div>
+      <h1 className="join-title">Bar Golf</h1>
       <p className="muted">Live scorecard for the night. Count your sips, vote on penalties, share the photos.</p>
       <form
         className="card stack"
         onSubmit={(e) => {
           e.preventDefault();
-          if (joinCode.trim()) router.push(`/g/${joinCode.trim().toUpperCase()}`);
+          join();
         }}
       >
-        <label className="field">
+        <label className="field" htmlFor="join-code">
           <span>Got a round code?</span>
-          <input
-            value={joinCode}
-            onChange={(e) => setJoinCode(e.target.value)}
-            placeholder="ABCDE"
-            autoCapitalize="characters"
-            autoComplete="off"
-            className="code-input"
-          />
         </label>
-        <button className="primary" type="submit">
-          Join the round
+        <input
+          id="join-code"
+          ref={codeRef}
+          value={code}
+          onChange={(e) => {
+            setJoinCode(e.target.value);
+            setError("");
+          }}
+          placeholder="ABCDE"
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          inputMode="text"
+          maxLength={12}
+          aria-describedby={error ? "join-error" : undefined}
+          aria-invalid={!!error}
+          className="code-input code-boxes"
+        />
+        {error && (
+          <p id="join-error" className="error-inline" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="primary" type="submit" disabled={!ready || busy}>
+          {busy ? "Checking…" : "Join the round"}
         </button>
       </form>
       <button className="secondary" onClick={() => setMode("create")}>
