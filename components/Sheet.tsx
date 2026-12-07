@@ -11,7 +11,7 @@ const stop = (...els: (HTMLElement | null)[]) => els.forEach((el) => el?.getAnim
 /**
  * Bottom sheet on phones (centered dialog on wide screens).
  * Rises in over --dur-sheet-in, drops out faster over --dur-sheet-out, stays mounted until the exit ends.
- * Esc and the backdrop close it; focus is trapped inside and returns to the opener.
+ * Esc, the backdrop, and dragging it down (phones) close it; focus is trapped inside and returns to the opener.
  */
 export function Sheet({
   open,
@@ -59,15 +59,20 @@ export function Sheet({
     const still = reduced();
     const dur = still ? 0 : ms("--dur-sheet-out");
     const ease = css("--ease-exit");
-    scrim.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur, easing: ease, fill: "forwards" });
+    const from = panel.current?.style.transform || "none";
+    const fromScrim = scrim.current?.style.opacity || "1";
+    if (scrim.current) scrim.current.style.opacity = "";
+    scrim.current?.getAnimations().forEach((x) => x.cancel());
+    scrim.current?.animate([{ opacity: fromScrim }, { opacity: 0 }], { duration: dur, easing: ease, fill: "forwards" });
     const a = panel.current?.animate(
       [
-        { transform: "none", opacity: 1 },
+        { transform: from, opacity: 1 },
         { transform: "translateY(100%)", opacity: 0 },
       ],
       { duration: dur, easing: ease, fill: "forwards" },
     );
     const done = () => {
+      if (panel.current) panel.current.style.transform = "";
       setMounted(false);
       document.body.classList.remove("sheet-open");
       opener.current?.focus({ preventScroll: true });
@@ -77,6 +82,71 @@ export function Sheet({
   }, [open, mounted]);
 
   useEffect(() => () => document.body.classList.remove("sheet-open"), []);
+
+  // Drag down to close (phones): from the handle or title anywhere, or from the content when it's scrolled to the top.
+  useEffect(() => {
+    const el = panel.current;
+    if (!mounted || !el) return;
+    let state: "idle" | "pending" | "drag" = "idle";
+    let sy = 0, sx = 0, dy = 0, lastY = 0, lastT = 0, v = 0;
+    const set = (y: number) => {
+      el.style.transform = y ? `translateY(${y}px)` : "";
+      if (scrim.current) scrim.current.style.opacity = String(Math.max(0, 1 - y / el.offsetHeight));
+    };
+    const start = (e: TouchEvent) => {
+      if (window.innerWidth >= 900 || e.touches.length !== 1) return;
+      const t = e.target as Element;
+      const fromTop = !!t.closest(".sheet-grab, .sheet-head") && !t.closest(".sheet-close");
+      if (!fromTop && el.scrollTop > 0) return;
+      stop(el);
+      sy = lastY = e.touches[0].clientY;
+      sx = e.touches[0].clientX;
+      dy = v = 0;
+      lastT = performance.now();
+      state = "pending";
+    };
+    const move = (e: TouchEvent) => {
+      if (state === "idle") return;
+      const y = e.touches[0].clientY;
+      const d = y - sy;
+      if (state === "pending") {
+        if (d > 8 && d > Math.abs(e.touches[0].clientX - sx)) state = "drag";
+        else if (d < -4 || Math.abs(e.touches[0].clientX - sx) > 10) return void (state = "idle");
+        else return;
+      }
+      e.preventDefault();
+      const now = performance.now();
+      v = 0.7 * ((y - lastY) / Math.max(1, now - lastT)) + 0.3 * v;
+      lastY = y;
+      lastT = now;
+      dy = d > 0 ? d : -Math.sqrt(-d) * 2; // a little give upward
+      set(dy);
+    };
+    const end = () => {
+      if (state !== "drag") return void (state = "idle");
+      state = "idle";
+      if (dy > el.offsetHeight * 0.3 || v > 0.5) {
+        onCloseRef.current();
+        return;
+      }
+      const from = el.style.transform;
+      const fromScrim = scrim.current?.style.opacity ?? "1";
+      set(0);
+      if (reduced()) return;
+      el.animate([{ transform: from }, { transform: "none" }], { duration: ms("--dur-sheet-in"), easing: css("--ease-out") });
+      scrim.current?.animate([{ opacity: fromScrim }, { opacity: 1 }], { duration: ms("--dur-sheet-in"), easing: css("--ease-out") });
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end);
+    el.addEventListener("touchcancel", end);
+    return () => {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    };
+  }, [mounted]);
 
   if (!mounted || typeof document === "undefined") return null;
 
@@ -106,6 +176,7 @@ export function Sheet({
     >
       <div ref={scrim} className="sheet-scrim" onClick={() => onCloseRef.current()} />
       <div ref={panel} className="sheet" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="sheet-grab" aria-hidden="true" />
         <div className="sheet-head">
           <h2>{title}</h2>
           <button type="button" className="sheet-close" aria-label="Close" onClick={() => onCloseRef.current()}>
