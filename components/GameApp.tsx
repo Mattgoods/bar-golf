@@ -23,6 +23,7 @@ import { TabBar, type BarItem, type LensHandle } from "./TabBar.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { RollingNumber } from "./Rolling.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
+import { diffLive, type LiveEvent } from "../lib/live.ts";
 import { useSwipeTabs } from "./useSwipeTabs.ts";
 import { AdminIcon, BoardIcon, ChevronIcon, HoleIcon, MoreIcon, PhotosIcon, RulesIcon, VotesIcon } from "./Icons.tsx";
 
@@ -40,6 +41,10 @@ export function GameApp({ code }: { code: string }) {
   const [toast, setToast] = useState("");
   const [sync, setSync] = useState<Sync>({ at: 0, fails: 0 });
   const versionRef = useRef<number | null>(null);
+  const prevGameRef = useRef<GameState | null>(null);
+  const meRef = useRef<string | null>(null);
+  const [queue, setQueue] = useState<LiveEvent[]>([]);
+  const [fresh, setFresh] = useState<string[]>([]);
 
   const flash = useCallback((msg: string) => {
     setToast(msg);
@@ -69,6 +74,21 @@ export function GameApp({ code }: { code: string }) {
           setAdminToken(code, null);
           setIsAdmin(false);
         }
+        // someone else's moves since the last look: toast them and flash their rows (never on first load, never my own)
+        const before = prevGameRef.current;
+        prevGameRef.current = data;
+        if (before && document.visibilityState === "visible") {
+          const evs = diffLive(before, data, meRef.current);
+          if (evs.length) {
+            const ids = evs.filter((e) => e.playerId).map((e) => e.playerId as string);
+            if (ids.length) {
+              setFresh((f) => [...new Set([...f, ...ids])]);
+              window.setTimeout(() => setFresh((f) => f.filter((x) => !ids.includes(x))), 1800);
+            }
+            const shown: LiveEvent[] = evs.length > 3 ? [{ key: `m:${data.version}`, kind: "score", text: `${evs.length} updates from the group` }] : evs;
+            setQueue((q) => [...q, ...shown].slice(-6));
+          }
+        }
         setGame(data);
         setLoadError("");
       } catch {
@@ -78,6 +98,18 @@ export function GameApp({ code }: { code: string }) {
     },
     [code],
   );
+
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+
+  // one live toast at a time, each for ~3s
+  const liveNow = queue[0] ?? null;
+  useEffect(() => {
+    if (!liveNow) return;
+    const t = window.setTimeout(() => setQueue((q) => q.slice(1)), 3200);
+    return () => window.clearTimeout(t);
+  }, [liveNow]);
 
   // identity from the device
   useEffect(() => {
@@ -180,7 +212,7 @@ export function GameApp({ code }: { code: string }) {
     (p) => p.status === "pending" && me && p.voters.includes(me) && !p.votes[me],
   ).length;
 
-  const ctx = { game, me, isAdmin, act, code, refresh, flash };
+  const ctx = { game, me, isAdmin, act, code, refresh, flash, fresh };
 
   return (
     <RoundShell
@@ -192,6 +224,7 @@ export function GameApp({ code }: { code: string }) {
       sync={sync}
       needsMyVote={needsMyVote}
       toast={toast}
+      live={liveNow}
     />
   );
 }
@@ -214,6 +247,7 @@ function RoundShell({
   sync,
   needsMyVote,
   toast,
+  live,
 }: {
   ctx: Ctx;
   tab: Tab;
@@ -223,6 +257,7 @@ function RoundShell({
   sync: Sync;
   needsMyVote: number;
   toast: string;
+  live?: LiveEvent | null;
 }) {
   const { game, me, isAdmin, code } = ctx;
   const [moreOpen, setMoreOpen] = useState(false);
@@ -373,6 +408,14 @@ function RoundShell({
         </div>
       </Sheet>
       {toast && <div className="toast">{toast}</div>}
+      <div className="live-region" role="status" aria-live="polite">
+        {live && (
+          <div key={live.key} className={`live-toast ${live.kind}`}>
+            <span className="live-dot" aria-hidden="true" />
+            {live.text}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -481,6 +524,7 @@ type Ctx = {
   act: (body: Record<string, unknown>, ok?: string) => Promise<unknown>;
   refresh: (force?: boolean) => Promise<void>;
   flash: (m: string) => void;
+  fresh?: string[];
 };
 
 const nameOf = (g: GameState, id: string) =>
@@ -667,7 +711,7 @@ function useSessionOpen(key: string, openOnDesktop: boolean): [boolean, (v: bool
 
 const parClass = (n: number) => (n < 0 ? "under" : n > 0 ? "over" : "even");
 
-function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (i: number) => void }) {
+function Board({ game, me, sync, fresh, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (i: number) => void }) {
   const rows = useMemo(() => leaderboard(game.meta, game.scores, game.penalties), [game]);
   const ranks = useMemo(() => rankLabels(rows), [rows]);
   const hero = useMemo(() => heroSummary(rows, game.meta.holes, me), [rows, game.meta.holes, me]);
@@ -722,7 +766,7 @@ function Board({ game, me, sync, onOpenHole }: Ctx & { sync: Sync; onOpenHole: (
             const mine = r.playerId === me;
             const leader = r.thru > 0 && /^T?1$/.test(ranks[i]);
             return (
-              <li key={r.playerId} data-key={r.playerId} className={mine ? "me" : ""}>
+              <li key={r.playerId} data-key={r.playerId} className={`${mine ? "me" : ""}${fresh?.includes(r.playerId) ? " fresh" : ""}`.trim()}>
                 <button
                   type="button"
                   className="lb-row"
