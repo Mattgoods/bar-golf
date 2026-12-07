@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { authHeaders, getAdminToken, getPlayerToken, setAdminToken, setPlayerToken } from "@/lib/client.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
+
+let savedTimer = 0;
 import { DEFAULT_PREFS, NOTIFY_KINDS, type NotifyPrefs } from "@/lib/notify.ts";
 
 /*
@@ -90,6 +92,7 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
   const [prefs, setPrefs] = useState<NotifyPrefs>(DEFAULT_PREFS);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [saved, setSaved] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
 
@@ -175,7 +178,12 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
     const next = { ...prefs, [kind]: !prefs[kind] };
     setPrefs(next);
     write(prefsKey(code), JSON.stringify(next));
-    withSub((sub) => send("save", sub, next));
+    withSub(async (sub) => {
+      await send("save", sub, next);
+      setSaved(true);
+      window.clearTimeout(savedTimer);
+      savedTimer = window.setTimeout(() => setSaved(false), 1600);
+    });
   }
 
   function openSteps() {
@@ -223,7 +231,12 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
 
   return (
     <section className="card stack" style={top}>
-      <h2>Notifications</h2>
+      <div className="row between">
+        <h2>Notifications</h2>
+        <span className={`saved-tag${saved ? " show" : ""}`} aria-live="polite">
+          {saved ? "Saved ✓" : ""}
+        </span>
+      </div>
       <Body />
     </section>
   );
@@ -273,20 +286,23 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
     // on
     return (
       <>
-        <span className="small" style={mutedStyle}>Tap to switch any of these off on this phone.</span>
+        <span className="small" style={mutedStyle}>Pick what pings this phone.</span>
         {NOTIFY_KINDS.map((k) => (
           <button
             key={k.id}
-            className={`button option${prefs[k.id] ? " active" : ""}`}
-            disabled={busy}
+            type="button"
+            role="switch"
+            aria-checked={prefs[k.id]}
+            className="setting-row"
             onClick={() => toggle(k.id)}
-            aria-pressed={prefs[k.id]}
           >
-            <span>
-              {k.label}
-              {k.hint && <span className="small" style={{ ...mutedStyle, display: "block" }}>{k.hint}</span>}
+            <span className="setting-text">
+              <strong>{k.label}</strong>
+              {k.hint && <span>{k.hint}</span>}
             </span>
-            <strong>{prefs[k.id] ? "On" : "Off"}</strong>
+            <span className={`switch${prefs[k.id] ? " on" : ""}`} aria-hidden="true">
+              <span className="knob" />
+            </span>
           </button>
         ))}
         <div className="row gap wrap">
@@ -304,19 +320,20 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
               await send("test", sub, prefs);
             }}
           />
-          <button
+          <ConfirmButton
             className="button secondary mini"
             disabled={busy}
-            onClick={() =>
-              withSub(async (s) => {
-                await send("remove", s, prefs);
-                await s.unsubscribe();
-                setStatus("off");
-              })
-            }
-          >
-            Turn off
-          </button>
+            label="Turn off all"
+            doneLabel="Turned off"
+            onRun={async () => {
+              const sub = await (await registration()).pushManager.getSubscription();
+              if (sub) {
+                await send("remove", sub, prefs);
+                await sub.unsubscribe();
+              }
+            }}
+            onDone={() => setStatus("off")}
+          />
         </div>
         {msg && <span className="small" style={mutedStyle}>{msg}</span>}
       </>

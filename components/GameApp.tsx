@@ -1454,15 +1454,28 @@ function Photos({ game, me, isAdmin, act, code, refresh, flash, defaultHole }: C
 // ---------------- Rules ----------------
 
 function Rules({ game }: { game: GameState }) {
+  const [howOpen, setHowOpen] = useSessionOpen("bg:how-open", false);
   return (
     <>
-      <section className="card stack">
-        <h2>How it works</h2>
-        <ul>
-          {BASIC_RULES.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
+      <section className="card collapsible" aria-label="How it works">
+        <button type="button" className="coll-head" aria-expanded={howOpen} aria-controls="how-body" onClick={() => setHowOpen(!howOpen)}>
+          <span className="coll-text">
+            <strong>How it works</strong>
+            <span className="small muted">Lowest total wins · a sip is lips on to lips off</span>
+          </span>
+          <span className={`coll-chev ${howOpen ? "open" : ""}`}>
+            <ChevronIcon />
+          </span>
+        </button>
+        {howOpen && (
+          <div id="how-body" className="coll-body">
+            <ul>
+              {BASIC_RULES.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
       <section className="card stack">
         <h2>Hazards</h2>
