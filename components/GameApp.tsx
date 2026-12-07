@@ -25,6 +25,7 @@ import { RollingNumber } from "./Rolling.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { diffLive, type LiveEvent } from "../lib/live.ts";
 import { PillRow } from "./PillRow.tsx";
+import { splashReady } from "./Splash.tsx";
 import { useSwipeTabs } from "./useSwipeTabs.ts";
 import { AdminIcon, BoardIcon, ChevronIcon, HoleIcon, MoreIcon, PhotosIcon, RulesIcon, VotesIcon } from "./Icons.tsx";
 
@@ -170,6 +171,10 @@ export function GameApp({ code }: { code: string }) {
     },
     [code, refresh, flash],
   );
+
+  useEffect(() => {
+    if (game || loadError) splashReady();
+  }, [game, loadError]);
 
   if (loadError && !game) {
     return (
