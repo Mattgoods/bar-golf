@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { splashReady } from "@/components/Splash.tsx";
 import { useRouter } from "next/navigation";
 import { CourseEditor, PlayersEditor, type CourseDraft } from "@/components/CourseEditor.tsx";
 import { DEFAULT_PENALTIES, defaultHoles } from "@/lib/defaults.ts";
@@ -19,6 +20,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const codeRef = useRef<HTMLInputElement>(null);
+  useEffect(() => splashReady(), []);
 
   async function create() {
     setBusy(true);
