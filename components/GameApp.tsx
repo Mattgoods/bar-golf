@@ -24,6 +24,7 @@ import { Sheet } from "./Sheet.tsx";
 import { RollingNumber } from "./Rolling.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { diffLive, type LiveEvent } from "../lib/live.ts";
+import { PillRow } from "./PillRow.tsx";
 import { useSwipeTabs } from "./useSwipeTabs.ts";
 import { AdminIcon, BoardIcon, ChevronIcon, HoleIcon, MoreIcon, PhotosIcon, RulesIcon, VotesIcon } from "./Icons.tsx";
 
@@ -945,22 +946,63 @@ function HoleView({
   }, [status]);
 
   const holePenalties = game.penalties.filter((p) => p.hole === hole);
+  const myScores = (me && game.scores[me]) || {};
+  const nextHole = game.meta.holes.findIndex((_, i) => myScores[i] === undefined);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const [slide, setSlide] = useState<"left" | "right" | null>(null);
   const holePhotos = game.photos.filter((p) => p.hole === hole);
 
   return (
     <>
-      <div className="holes-picker">
-        {game.meta.holes.map((_, i) => {
-          const done = me && game.scores[me]?.[i] !== undefined;
-          return (
-            <button key={i} className={`hole-chip ${i === hole ? "active" : ""} ${done ? "done" : ""}`} onClick={() => setHole(i)}>
-              {i + 1}
-            </button>
-          );
+      <PillRow
+        className="holes-picker"
+        round
+        label="Holes"
+        active={String(hole)}
+        onPick={(k) => {
+          const n = Number(k);
+          if (n !== hole) setSlide(n > hole ? "right" : "left");
+          setHole(n);
+        }}
+        items={game.meta.holes.map((_, i) => {
+          const done = !!me && game.scores[me]?.[i] !== undefined;
+          const current = i === nextHole;
+          return {
+            key: String(i),
+            label: (
+              <>
+                {i + 1}
+                {done && <span className="played-dot" aria-hidden="true" />}
+              </>
+            ),
+            ariaLabel: `Hole ${i + 1}${done ? ", played" : current ? ", up next" : ""}`,
+            className: `hole-chip${current ? " current" : ""}`,
+          };
         })}
-      </div>
+      />
 
-      <section className="card hole-card stack">
+      <section
+        key={hole}
+        className={`card hole-card stack ${slide ? `from-${slide}` : ""}`}
+        data-no-swipe
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          swipe.current = { x: t.clientX, y: t.clientY };
+        }}
+        onTouchEnd={(e) => {
+          const s0 = swipe.current;
+          swipe.current = null;
+          if (!s0 || (e.target as Element).closest("button, input, a, .stepper")) return;
+          const t = e.changedTouches[0];
+          const dx = t.clientX - s0.x;
+          const dy = t.clientY - s0.y;
+          if (Math.abs(dx) < 60 || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+          const n = hole + (dx < 0 ? 1 : -1);
+          if (n < 0 || n >= game.meta.holes.length) return;
+          setSlide(dx < 0 ? "right" : "left");
+          setHole(n);
+        }}
+      >
         <div className="row between">
           <span className="eyebrow">Hole {hole + 1}</span>
           <span className="par-pill">Par {h.par}</span>
@@ -1353,16 +1395,16 @@ function Photos({ game, me, isAdmin, act, code, refresh, flash, defaultHole }: C
         <span className="small muted">Everyone&apos;s photos from the night</span>
         {me && <PhotoUpload code={code} hole={filter === "all" ? defaultHole : filter} refresh={refresh} flash={flash} />}
       </div>
-      <div className="chips">
-        <button className={`chip ${filter === "all" ? "active" : ""}`} onClick={() => setFilter("all")}>
-          All ({game.photos.length})
-        </button>
-        {game.meta.holes.map((h, i) => (
-          <button key={i} className={`chip ${filter === i ? "active" : ""}`} onClick={() => setFilter(i)}>
-            {i + 1}. {h.bar}
-          </button>
-        ))}
-      </div>
+      <PillRow
+        className="photo-filters"
+        label="Show photos from"
+        active={String(filter)}
+        onPick={(k) => setFilter(k === "all" ? "all" : Number(k))}
+        items={[
+          { key: "all", label: `All (${game.photos.length})` },
+          ...game.meta.holes.map((h, i) => ({ key: String(i), label: `${i + 1}. ${h.bar}` })),
+        ]}
+      />
       {me && (
         <p className="muted small">
           New photos go to hole {(filter === "all" ? defaultHole : filter) + 1}.

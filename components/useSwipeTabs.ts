@@ -5,7 +5,7 @@ import type { LensHandle } from "./TabBar.tsx";
 
 /** Touches that start here never become a tab swipe. */
 const IGNORE =
-  ".tabbar, .scroll-x, .holes-picker, .chips, .photo-grid, .stepper, input, textarea, select, .lightbox, .sheet-layer, [data-no-swipe]";
+  ".tabbar, .scroll-x, .holes-picker, .pill-row, .chips, .photo-grid, .stepper, input, textarea, select, .lightbox, .sheet-layer, [data-no-swipe]";
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const rubber = (d: number) => Math.sign(d) * (1 - 1 / ((Math.abs(d) * 0.55) / 160 + 1)) * 160;
