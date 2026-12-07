@@ -816,3 +816,8 @@ a.sheet-row { text-decoration: none; }
 }
 @keyframes hole-from-right { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 @keyframes hole-from-left { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+
+/* sheet grab handle (phones); the whole sheet can be dragged down to close */
+.sheet-grab { width: 36px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .28); margin: 0 auto 4px; }
+.sheet { touch-action: pan-y; }
+@media (min-width: 900px) { .sheet-grab { display: none; } }
