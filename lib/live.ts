@@ -25,7 +25,8 @@ export function diffLive(prev: GameState, next: GameState, me: string | null): L
     const old = before.get(pen.id);
     if (!old && pen.proposerId !== me) {
       out.push({ key: `p:${pen.id}`, kind: "penalty", text: `${pen.proposerId === "admin" ? "The commissioner" : name(pen.proposerId)} called ${pen.label} on ${name(pen.targetId)}` });
-    } else if (old && old.status === "pending" && pen.status !== "pending") {
+    } else if (old && old.status === "pending" && pen.status !== "pending" && !(me && pen.votes[me] && !old.votes[me])) {
+      // (skipped when my own vote just settled it: I already saw that in place)
       out.push({ key: `v:${pen.id}:${pen.status}`, kind: "vote", text: `${pen.label} on ${name(pen.targetId)} was ${pen.status}` });
     }
   }

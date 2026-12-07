@@ -30,3 +30,9 @@ test("new penalty by someone else and its outcome", () => {
   const e2 = diffLive(base({ penalties: [pen] }), base({ penalties: [{ ...pen, status: "approved" }] }), "a");
   assert.equal(e2[0].text, "Spill on Ann was approved");
 });
+
+test("no outcome toast when my own vote settled it", () => {
+  const pen = { id: "p1", targetId: "b", proposerId: "b", label: "Spill", strokes: 3, hole: 0, createdAt: 0, status: "pending" as const, votes: {}, voters: ["a"] };
+  const next = { ...pen, status: "approved" as const, votes: { a: { vote: "yes" as const, byAdmin: false } } };
+  assert.equal(diffLive(base({ penalties: [pen] }), base({ penalties: [next] }), "a").length, 0);
+});
