@@ -312,6 +312,29 @@ function RoundShell({
 
   useSwipeTabs({ target: mainRef, pages, current: tab, go: (p) => go(p as Tab), lens: lensRef, lensIndexOf });
 
+  // Screen enter: on a tab change (never on a live refresh), the title and each block rise in, top to bottom.
+  const firstTab = useRef(true);
+  useLayoutEffect(() => {
+    if (firstTab.current) {
+      firstTab.current = false;
+      return;
+    }
+    const main = mainRef.current;
+    if (!main || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const blocks = Array.from(main.children) as HTMLElement[];
+    blocks.forEach((el, i) => {
+      el.style.setProperty("--i", String(i));
+      el.classList.remove("entering");
+      void el.offsetWidth; // restart if a previous cascade is still running
+      el.classList.add("entering");
+      el.addEventListener("animationend", function done(e) {
+        if (e.target !== el) return;
+        el.classList.remove("entering");
+        el.removeEventListener("animationend", done);
+      });
+    });
+  }, [tab]);
+
   const subline = `${me ? `You're ${nameOf(game, me)}` : "Commissioner"}${isAdmin && me ? " · Commissioner" : ""}`;
 
   return (
