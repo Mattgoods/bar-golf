@@ -767,3 +767,21 @@ a.sheet-row { text-decoration: none; }
 .sheet-confirm { display: flex; flex-direction: column; gap: 12px; padding: 4px 14px 14px; }
 .sheet-confirm p { font-size: 17px; }
 .sheet-confirm .soft-on-dark { color: var(--soft-on-dark); }
+
+/* live moments: someone else's move shows as a quiet toast at the top and a gold wash on their row */
+.live-region { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 64px); display: flex; justify-content: center; pointer-events: none; z-index: 25; }
+.live-toast {
+  display: flex; align-items: center; gap: 10px; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 999px;
+  background: var(--green-glass-strong); color: var(--ink-on-dark); font-size: 15px; font-weight: 600;
+  -webkit-backdrop-filter: var(--blur-sheet); backdrop-filter: var(--blur-sheet);
+  box-shadow: var(--rim-dark), 0 12px 34px rgba(0, 0, 0, .3);
+}
+.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); }
+.leaders li.fresh { border-radius: var(--r-inner); }
+@media (prefers-reduced-motion: no-preference) {
+  .live-toast { animation: live-in var(--dur-enter) var(--ease-enter) both, live-out 240ms var(--ease-exit) 2960ms forwards; }
+  .leaders li.fresh { animation: fresh-wash 1.6s var(--ease-out) both; }
+}
+@keyframes live-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+@keyframes live-out { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes fresh-wash { 0% { background-color: color-mix(in srgb, var(--gold) 38%, transparent); } 100% { background-color: transparent; } }
