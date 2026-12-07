@@ -61,10 +61,10 @@ export function GameApp({ code }: { code: string }) {
         const data = await res.json();
         if (!res.ok) {
           setLoadError(data.error || "Could not load the round");
-          return;
+          return false;
         }
         setSync({ at: Date.now(), fails: 0 });
-        if (data.unchanged) return;
+        if (data.unchanged) return true;
         versionRef.current = data.version;
         // the commissioner reset this phone's name: forget it (only if this request carried our current token)
         if (sentToken && !data.you?.playerId && getPlayerToken(code) === sentToken) {
@@ -92,9 +92,11 @@ export function GameApp({ code }: { code: string }) {
         }
         setGame(data);
         setLoadError("");
+        return true;
       } catch {
         // offline for a moment; the next poll will retry, and the board shows it's stale
         setSync((s) => ({ ...s, fails: s.fails + 1 }));
+        return false;
       }
     },
     [code],
@@ -155,14 +157,14 @@ export function GameApp({ code }: { code: string }) {
   }, [game, me, hole]);
 
   const act = useCallback(
-    async (body: Record<string, unknown>, ok?: string) => {
+    async (body: Record<string, unknown>, ok?: string, quiet = false) => {
       try {
         const res = await api(code, body);
         await refresh(true);
         if (ok) flash(ok);
         return res;
       } catch (e) {
-        flash((e as Error).message);
+        if (!quiet) flash((e as Error).message);
         throw e;
       }
     },
@@ -174,6 +176,14 @@ export function GameApp({ code }: { code: string }) {
       <main className="page stack hero">
         <h1>Hmm.</h1>
         <p>{loadError}</p>
+        <ConfirmButton
+          className="button"
+          label="Try again"
+          doneLabel="Loaded"
+          onRun={async () => {
+            if (!(await refresh(true))) throw new Error("Still can't load the round. Check the code or your connection.");
+          }}
+        />
         <Link className="button secondary" href="/">
           Back to start
         </Link>
@@ -522,8 +532,8 @@ type Ctx = {
   me: string | null;
   isAdmin: boolean;
   code: string;
-  act: (body: Record<string, unknown>, ok?: string) => Promise<unknown>;
-  refresh: (force?: boolean) => Promise<void>;
+  act: (body: Record<string, unknown>, ok?: string, quiet?: boolean) => Promise<unknown>;
+  refresh: (force?: boolean) => Promise<boolean | void>;
   flash: (m: string) => void;
   fresh?: string[];
 };
@@ -1183,8 +1193,17 @@ function ProposePenalty({
 
 // ---------------- Votes ----------------
 
-function PenaltyRow({ p, game, me, isAdmin, act }: { p: PenaltyView } & Pick<Ctx, "game" | "me" | "isAdmin" | "act">) {
-  const canVote = me && p.voters.includes(me) && p.status === "pending";
+function PenaltyRow({
+  p,
+  game,
+  me,
+  isAdmin,
+  act,
+  held,
+  onVoting,
+}: { p: PenaltyView; held?: boolean; onVoting?: (id: string) => void } & Pick<Ctx, "game" | "me" | "isAdmin" | "act">) {
+  // `held`: just voted, so the buttons stay put long enough to show "Voted ✓" before the row moves
+  const canVote = me && p.voters.includes(me) && (p.status === "pending" || held);
   const myVote = me ? p.votes[me]?.vote : undefined;
   const yes = p.voters.filter((v) => p.votes[v]?.vote === "yes").length;
   const [open, setOpen] = useState(false);
@@ -1215,12 +1234,18 @@ function PenaltyRow({ p, game, me, isAdmin, act }: { p: PenaltyView } & Pick<Ctx
       </div>
       {canVote && (
         <div className="row gap">
-          <button className={`vote yes ${myVote === "yes" ? "active" : ""}`} onClick={() => act({ type: "vote", penaltyId: p.id, vote: "yes" }).catch(() => {})}>
-            Yes, it counts
-          </button>
-          <button className={`vote no ${myVote === "no" ? "active" : ""}`} onClick={() => act({ type: "vote", penaltyId: p.id, vote: "no" }).catch(() => {})}>
-            No
-          </button>
+          <ConfirmButton
+            className={`vote yes ${myVote === "yes" ? "active" : ""}`}
+            label="Yes, it counts"
+            doneLabel="Voted yes"
+            onRun={() => (onVoting?.(p.id), act({ type: "vote", penaltyId: p.id, vote: "yes" }, undefined, true))}
+          />
+          <ConfirmButton
+            className={`vote no ${myVote === "no" ? "active" : ""}`}
+            label="No"
+            doneLabel="Voted no"
+            onRun={() => (onVoting?.(p.id), act({ type: "vote", penaltyId: p.id, vote: "no" }, undefined, true))}
+          />
         </div>
       )}
       {(isAdmin || p.status !== "pending") && (
@@ -1277,7 +1302,14 @@ function PenaltyRow({ p, game, me, isAdmin, act }: { p: PenaltyView } & Pick<Ctx
 
 function Votes(ctx: Ctx) {
   const { game, me } = ctx;
-  const mine = game.penalties.filter((p) => p.status === "pending" && me && p.voters.includes(me) && !p.votes[me]);
+  const [held, setHeld] = useState<string[]>([]);
+  const hold = (id: string) => {
+    setHeld((h) => [...h, id]);
+    window.setTimeout(() => setHeld((h) => h.filter((x) => x !== id)), 2400);
+  };
+  const mine = game.penalties.filter(
+    (p) => held.includes(p.id) || (p.status === "pending" && me && p.voters.includes(me) && !p.votes[me]),
+  );
   const rest = game.penalties.filter((p) => !mine.includes(p));
   return (
     <>
@@ -1285,7 +1317,7 @@ function Votes(ctx: Ctx) {
         <h2>Needs your vote</h2>
         {mine.length === 0 && <p className="muted">Nothing to vote on right now. When someone calls a penalty, it shows up here.</p>}
         {mine.map((p) => (
-          <PenaltyRow key={p.id} p={p} {...ctx} />
+          <PenaltyRow key={p.id} p={p} {...ctx} held={held.includes(p.id)} onVoting={hold} />
         ))}
       </section>
       <section className="stack">
@@ -1491,20 +1523,18 @@ function Admin({ game, act, code, flash, me }: Ctx) {
           This phone has commissioner powers. To use them on another phone, open this private link there. Don't share
           it with the group.
         </p>
-        <button
+        <ConfirmButton
           className="secondary"
-          onClick={async () => {
-            const tok = getAdminToken(code);
+          label="Copy my commissioner link"
+          doneLabel="Copied"
+          onRun={async () => {
             try {
-              await navigator.clipboard.writeText(`${window.location.origin}/g/${code}#admin=${tok}`);
-              flash("Commissioner link copied");
+              await navigator.clipboard.writeText(`${window.location.origin}/g/${code}#admin=${getAdminToken(code)}`);
             } catch {
-              flash("Couldn't copy the link");
+              throw new Error("Couldn't copy the link on this browser.");
             }
           }}
-        >
-          Copy my commissioner link
-        </button>
+        />
       </section>
 
       <section className="stack">

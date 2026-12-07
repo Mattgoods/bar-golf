@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { authHeaders, getAdminToken, getPlayerToken, setAdminToken, setPlayerToken } from "@/lib/client.ts";
+import { ConfirmButton } from "./ConfirmButton.tsx";
 import { DEFAULT_PREFS, NOTIFY_KINDS, type NotifyPrefs } from "@/lib/notify.ts";
 
 /*
@@ -289,9 +290,20 @@ export function NotifyCard({ code, me, compact = false }: { code: string; me: st
           </button>
         ))}
         <div className="row gap wrap">
-          <button className="button secondary mini" disabled={busy} onClick={() => withSub((s) => send("test", s, prefs).then(() => setMsg("Test sent.")))}>
-            Send a test
-          </button>
+          <ConfirmButton
+            className="button secondary mini"
+            disabled={busy}
+            label="Send a test"
+            doneLabel="Sent"
+            onRun={async () => {
+              const sub = await (await registration()).pushManager.getSubscription();
+              if (!sub) {
+                setStatus("off");
+                throw new Error("Notifications are off on this phone.");
+              }
+              await send("test", sub, prefs);
+            }}
+          />
           <button
             className="button secondary mini"
             disabled={busy}
